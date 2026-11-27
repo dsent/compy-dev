@@ -966,10 +966,10 @@ Profiles: `android-default`, `desktop-default` (desktop-drive-flash), `web-demo`
 | `lua-5.1` | `lua51.io` | `io.*` | [Upstream docs](https://www.lua.org/manual/5.1/manual.html#5.7) |
 | `lua-5.1` | `lua51.os` | `os.*` | [Upstream docs](https://www.lua.org/manual/5.1/manual.html#5.8) |
 | `lua-5.1` | `lua51.debug` | `debug.*` | [Upstream docs](https://www.lua.org/manual/5.1/manual.html#5.9) |
-| `luajit-2.1` | `luajit.bit` | `bit.*` | [Upstream docs](https://bitop.luajit.org/api.html) |
-| `luajit-2.1` | `luajit.jit` | `jit.*` | [Upstream docs](https://luajit.org/ext_jit.html) |
-| `love-11.5` | `love115.callbacks` | `love.*` | [Upstream docs](https://love2d.org/wiki/Category:Callbacks) |
-| `love-11.5` | `love115.graphics` | `love.graphics.*` | [Upstream docs](https://love2d.org/wiki/love.graphics) |
+| `luajit-2.1` | `luajit.bit` | `bit.*` | [Upstream docs](https://bitop.luajit.org/api.html) — LuaJIT BitOp library (on web builds, require("bit") falls back to a pure-Lua compatible module). |
+| `luajit-2.1` | `luajit.jit` | `jit.*` | [Upstream docs](https://luajit.org/ext_jit.html) — LuaJIT jit control library (present on LuaJIT profiles). |
+| `love-11.5` | `love115.callbacks` | `love.*` | [Upstream docs](https://love2d.org/wiki/Category:Callbacks) — Compy dispatches love.update, love.draw, love.quit (non-vetoable stop hook), key/text/mouse/wheel/touch events, and Compy's love.singleclick and love.doubleclick. Other LÖVE callbacks (such as love.load, love.focus, love.resize, love.visible, love.mousefocus, love.filedropped, and love.textedited) are not dispatched to user projects. |
+| `love-11.5` | `love115.graphics` | `love.graphics.*` | [Upstream docs](https://love2d.org/wiki/love.graphics) — Wrapped so screen drawing targets the program's offscreen picture canvas and marks the picture drawn; aliased as gfx. |
 | `love-11.5` | `love115.event` | `love.event.*` | [Upstream docs](https://love2d.org/wiki/love.event) |
 | `love-11.5` | `love115.audio` | `love.audio.*` | [Upstream docs](https://love2d.org/wiki/love.audio) |
 | `love-11.5` | `love115.data` | `love.data.*` | [Upstream docs](https://love2d.org/wiki/love.data) |
@@ -986,7 +986,7 @@ Profiles: `android-default`, `desktop-default` (desktop-drive-flash), `web-demo`
 | `love-11.5` | `love115.touch` | `love.touch.*` | [Upstream docs](https://love2d.org/wiki/love.touch) |
 | `love-11.5` | `love115.utf8` | `utf8`, `utf8.*` | [Upstream docs](https://love2d.org/wiki/utf8) |
 | `love-11.5` | `love115.video` | `love.video.*` | [Upstream docs](https://love2d.org/wiki/love.video) |
-| `love-11.5` | `love115.window` | `love.window.*` | [Upstream docs](https://love2d.org/wiki/love.window) |
+| `love-11.5` | `love115.window` | `love.window.*` | [Upstream docs](https://love2d.org/wiki/love.window) — Standard LÖVE 11.5 window module. love.joystick and love.physics are disabled in conf.lua. |
 
 <a id="ide-console-runtime"></a>
 

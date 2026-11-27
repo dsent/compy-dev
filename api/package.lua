@@ -698,6 +698,7 @@ For walkthroughs of the input widget and event dispatch chain, see the [input wi
           modules = { "bit" },
           files = {},
           referenceUrl = "https://bitop.luajit.org/api.html",
+          notes = "LuaJIT BitOp library (on web builds, require(\"bit\") falls back to a pure-Lua compatible module).",
         },
         {
           dependency = "luajit-2.1",
@@ -705,6 +706,7 @@ For walkthroughs of the input widget and event dispatch chain, see the [input wi
           modules = { "jit" },
           files = {},
           referenceUrl = "https://luajit.org/ext_jit.html",
+          notes = "LuaJIT jit control library (present on LuaJIT profiles).",
         },
         {
           dependency = "love-11.5",
@@ -712,6 +714,7 @@ For walkthroughs of the input widget and event dispatch chain, see the [input wi
           modules = { "love" },
           files = {},
           referenceUrl = "https://love2d.org/wiki/Category:Callbacks",
+          notes = "Compy dispatches love.update, love.draw, love.quit (non-vetoable stop hook), key/text/mouse/wheel/touch events, and Compy's love.singleclick and love.doubleclick. Other LÖVE callbacks (such as love.load, love.focus, love.resize, love.visible, love.mousefocus, love.filedropped, and love.textedited) are not dispatched to user projects.",
         },
         {
           dependency = "love-11.5",
@@ -719,6 +722,7 @@ For walkthroughs of the input widget and event dispatch chain, see the [input wi
           modules = { "love.graphics" },
           files = {},
           referenceUrl = "https://love2d.org/wiki/love.graphics",
+          notes = "Wrapped so screen drawing targets the program's offscreen picture canvas and marks the picture drawn; aliased as gfx.",
         },
         {
           dependency = "love-11.5",
@@ -839,6 +843,7 @@ For walkthroughs of the input widget and event dispatch chain, see the [input wi
           modules = { "love.window" },
           files = {},
           referenceUrl = "https://love2d.org/wiki/love.window",
+          notes = "Standard LÖVE 11.5 window module. love.joystick and love.physics are disabled in conf.lua.",
         },
       },
       exports = {
