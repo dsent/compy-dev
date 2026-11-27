@@ -94,7 +94,7 @@ local function serializeTypeUnit(ctx, unit)
     end
     local t = unit.type
     if t == 'doc.type' then
-        return serializeType(ctx, unit)
+        return serializeType(ctx, unit, false)
     elseif t == 'doc.type.name' or t == 'doc.generic.name' or t == 'doc.extends.name' or t == 'doc.class.name' then
         return {
             kind = 'name',
@@ -139,7 +139,7 @@ local function serializeTypeUnit(ctx, unit)
         local args = {}
         if unit.signs then
             for i, s in ipairs(unit.signs) do
-                args[i] = serializeType(ctx, s)
+                args[i] = serializeType(ctx, s, false)
             end
         end
         return {
@@ -152,14 +152,15 @@ local function serializeTypeUnit(ctx, unit)
         local fields = {}
         if unit.fields then
             for i, f in ipairs(unit.fields) do
+                local isOpt = (f.optional or (f.extends and f.extends.optional)) and true or false
                 local fieldObj = {
-                    optional = f.optional and true or false,
-                    type = serializeType(ctx, f.extends),
+                    optional = isOpt,
+                    type = serializeType(ctx, f.extends, isOpt),
                 }
                 if f.name and f.name.type == 'doc.field.name' then
                     fieldObj.name = f.name[1]
                 elseif f.name then
-                    fieldObj.indexType = serializeType(ctx, f.name)
+                    fieldObj.indexType = serializeType(ctx, f.name, false)
                 end
                 fields[i] = fieldObj
             end
@@ -171,16 +172,23 @@ local function serializeTypeUnit(ctx, unit)
             comment = unit.comment,
         }
     elseif t == 'doc.type.function' then
+        local generics = {}
+        if unit.signs then
+            for i, s in ipairs(unit.signs) do
+                generics[i] = { name = s[1] }
+            end
+        end
         local args = {}
         if unit.args then
             for i, a in ipairs(unit.args) do
                 local argName = a.name and a.name[1] or ''
                 local isVararg = (argName == '...')
+                local isOpt = (a.optional or (a.extends and a.extends.optional)) and true or false
                 args[i] = {
                     name = argName,
-                    optional = (a.optional or (a.extends and a.extends.optional)) and true or false,
+                    optional = isOpt,
                     vararg = isVararg,
-                    type = serializeType(ctx, a.extends),
+                    type = serializeType(ctx, a.extends, isOpt),
                 }
             end
         end
@@ -189,18 +197,20 @@ local function serializeTypeUnit(ctx, unit)
             for i, r in ipairs(unit.returns) do
                 local retName = r.name and r.name[1] or ''
                 local isVararg = (retName == '...')
+                local isOpt = r.optional and true or false
                 returns[i] = {
                     position = i,
                     name = isVararg and '' or retName,
-                    optional = r.optional and true or false,
+                    optional = isOpt,
                     vararg = isVararg,
-                    type = serializeType(ctx, r),
+                    type = serializeType(ctx, r, isOpt),
                 }
             end
         end
         return {
             kind = 'function',
             async = unit.async and true or false,
+            generics = (#generics > 0) and generics or nil,
             args = args,
             returns = returns,
             comment = unit.comment,
@@ -211,7 +221,7 @@ local function serializeTypeUnit(ctx, unit)
     end
 end
 
-serializeType = function(ctx, node)
+serializeType = function(ctx, node, ignoreOptional)
     if not node then
         return { kind = 'unknown' }
     end
@@ -227,8 +237,9 @@ serializeType = function(ctx, node)
     if #items == 0 then
         return { kind = 'unknown' }
     end
+    local opt = (not ignoreOptional) and (node.optional and true or false) or false
     if #items == 1 then
-        if node.optional then
+        if opt then
             return {
                 kind = 'optional',
                 inner = items[1],
@@ -239,7 +250,7 @@ serializeType = function(ctx, node)
     return {
         kind = 'union',
         types = items,
-        optional = node.optional and true or false,
+        optional = opt,
     }
 end
 
@@ -427,6 +438,7 @@ local function extractFunction(ctx, stmt, fn, isMethod)
     local docs = collectBindDocs(stmt, fn)
     local paramDocsByName = {}
     local paramDocsOrder = {}
+    local generics = {}
     local varargDoc = nil
     local returns = {}
     local overloads = {}
@@ -434,13 +446,23 @@ local function extractFunction(ctx, stmt, fn, isMethod)
     local async = false
 
     for _, d in ipairs(docs) do
-        if d.type == 'doc.param' and d.param then
+        if d.type == 'doc.generic' and d.generics then
+            for _, gobj in ipairs(d.generics) do
+                if gobj.generic and gobj.generic[1] then
+                    generics[#generics + 1] = {
+                        name = gobj.generic[1],
+                        extends = gobj.extends and serializeType(ctx, gobj.extends, false) or nil,
+                    }
+                end
+            end
+        elseif d.type == 'doc.param' and d.param then
             local pname = d.param[1]
             local line, col = posOf(d.originalComment and d.originalComment.start or d.start)
+            local isOpt = (d.optional or (d.extends and d.extends.optional)) and true or false
             local info = {
                 name = pname,
-                optional = (d.optional or (d.extends and d.extends.optional)) and true or false,
-                type = serializeType(ctx, d.extends),
+                optional = isOpt,
+                type = serializeType(ctx, d.extends, isOpt),
                 description = d.comment and d.comment.text or '',
                 docLine = line,
                 docColumn = col,
@@ -450,7 +472,7 @@ local function extractFunction(ctx, stmt, fn, isMethod)
         elseif d.type == 'doc.vararg' then
             local line, col = posOf(d.originalComment and d.originalComment.start or d.start)
             varargDoc = {
-                type = serializeType(ctx, d.vararg),
+                type = serializeType(ctx, d.vararg, false),
                 description = d.comment and d.comment.text or '',
                 docLine = line,
                 docColumn = col,
@@ -460,12 +482,13 @@ local function extractFunction(ctx, stmt, fn, isMethod)
             for idx, r in ipairs(d.returns) do
                 local rname = r.name and r.name[1] or ''
                 local isVararg = (rname == '...')
+                local isOpt = r.optional and true or false
                 returns[#returns + 1] = {
                     position = r.returnIndex or (#returns + 1),
                     name = isVararg and '' or rname,
-                    optional = r.optional and true or false,
+                    optional = isOpt,
                     vararg = isVararg,
-                    type = serializeType(ctx, r),
+                    type = serializeType(ctx, r, isOpt),
                     description = (idx == #d.returns) and tailDesc or '',
                 }
             end
@@ -492,10 +515,11 @@ local function extractFunction(ctx, stmt, fn, isMethod)
                     for _, d in ipairs(arg.bindDocs) do
                         if d.type == 'doc.param' and d.param and d.param[1] == aname then
                             local line, col = posOf(d.originalComment and d.originalComment.start or d.start)
+                            local isOpt = (d.optional or (d.extends and d.extends.optional)) and true or false
                             pd = {
                                 name = aname,
-                                optional = (d.optional or (d.extends and d.extends.optional)) and true or false,
-                                type = serializeType(ctx, d.extends),
+                                optional = isOpt,
+                                type = serializeType(ctx, d.extends, isOpt),
                                 description = d.comment and d.comment.text or '',
                                 docLine = line,
                                 docColumn = col,
@@ -545,6 +569,7 @@ local function extractFunction(ctx, stmt, fn, isMethod)
     local span = makeSpan(stmt)
     return {
         method = isMethod and true or false,
+        generics = generics,
         params = params,
         extraParamDocs = extraParamDocs,
         returns = returns,
@@ -729,6 +754,12 @@ local function extractFile(relPath, uri)
                     metaLine = l
                 end
             elseif d.type == 'doc.class' and d.class then
+                local generics = {}
+                if d.signs then
+                    for i, s in ipairs(d.signs) do
+                        generics[i] = { name = s[1] }
+                    end
+                end
                 local extends = {}
                 if d.extends then
                     for i, e in ipairs(d.extends) do
@@ -746,10 +777,11 @@ local function extractFile(relPath, uri)
                         if tailProse ~= '' then
                             fDesc = (fDesc ~= '' and (fDesc .. '\n' .. tailProse)) or tailProse
                         end
+                        local isOpt = (f.optional or (f.extends and f.extends.optional)) and true or false
                         local fObj = {
-                            optional = (f.optional or (f.extends and f.extends.optional)) and true or false,
+                            optional = isOpt,
                             visibility = f.visible or 'public',
-                            type = serializeType(ctx, f.extends),
+                            type = serializeType(ctx, f.extends, isOpt),
                             description = fDesc,
                             line = fLine,
                             column = fCol,
@@ -759,7 +791,7 @@ local function extractFile(relPath, uri)
                         if f.field and f.field.type == 'doc.field.name' then
                             fObj.name = f.field[1]
                         elseif f.field then
-                            fObj.indexType = serializeType(ctx, f.field)
+                            fObj.indexType = serializeType(ctx, f.field, false)
                         end
                         fields[#fields + 1] = fObj
                     end
@@ -791,6 +823,7 @@ local function extractFile(relPath, uri)
                 types[#types + 1] = {
                     kind = 'class',
                     name = d.class[1],
+                    generics = generics,
                     extends = extends,
                     fields = fields,
                     description = cleanDocProse(d.bindComments),
@@ -800,6 +833,12 @@ local function extractFile(relPath, uri)
                     span = { line = cLine, column = cCol, endLine = cEndLine, endColumn = cEndCol },
                 }
             elseif d.type == 'doc.alias' and d.alias then
+                local generics = {}
+                if d.signs then
+                    for i, s in ipairs(d.signs) do
+                        generics[i] = { name = s[1] }
+                    end
+                end
                 local aLine, aCol = posOf(d.originalComment and d.originalComment.start or d.start)
                 local aEndLine, aEndCol = posOf(d.finish)
                 local docStart = aLine
@@ -817,7 +856,8 @@ local function extractFile(relPath, uri)
                 types[#types + 1] = {
                     kind = 'alias',
                     name = d.alias[1],
-                    target = serializeType(ctx, d.extends),
+                    generics = generics,
+                    target = serializeType(ctx, d.extends, false),
                     description = cleanDocProse(d.bindComments),
                     docStartLine = docStart,
                     span = { line = aLine, column = aCol, endLine = aEndLine, endColumn = aEndCol },

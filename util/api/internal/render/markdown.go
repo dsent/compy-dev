@@ -178,6 +178,9 @@ func renderEntry(sb *strings.Builder, e contract.Entry, allProfiles []string, an
 	}
 
 	if e.Kind == "alias" {
+		if e.Type != nil {
+			sb.WriteString(fmt.Sprintf("```text\n%s: %s\n```\n\n", e.Path, contract.FormatType(*e.Type)))
+		}
 		if targetAnchor, ok := anchorByPath[e.AliasOf]; ok {
 			sb.WriteString(wrapParagraph(fmt.Sprintf("Alias of [`%s`](#%s) (same runtime object).", e.AliasOf, targetAnchor), wrapWidth) + "\n\n")
 		} else {
@@ -185,6 +188,9 @@ func renderEntry(sb *strings.Builder, e contract.Entry, allProfiles []string, an
 		}
 		if e.Description != "" {
 			sb.WriteString(formatProseBlock(e.Description) + "\n\n")
+		}
+		if len(e.Failures) > 0 {
+			renderFailures(sb, e.Failures)
 		}
 		return
 	}
@@ -279,8 +285,10 @@ func renderCallForm(sb *strings.Builder, displayPath, parentAnchor string, cf co
 		sb.WriteString("| --- | --- | --- | --- |\n")
 		for _, p := range cf.Params {
 			name := p.Name
+			pt := p.Type
 			if p.Optional && !p.Vararg {
 				name += "?"
+				pt = contract.StripTopOptional(pt)
 			}
 			def := "—"
 			if p.Default != nil {
@@ -290,7 +298,7 @@ func renderCallForm(sb *strings.Builder, displayPath, parentAnchor string, cf co
 			if desc == "" {
 				desc = "—"
 			}
-			sb.WriteString(fmt.Sprintf("| %s | %s | %s | %s |\n", formatTableCodeCell(name), formatTableCodeCell(contract.FormatType(p.Type)), def, desc))
+			sb.WriteString(fmt.Sprintf("| %s | %s | %s | %s |\n", formatTableCodeCell(name), formatTableCodeCell(contract.FormatType(pt)), def, desc))
 		}
 		sb.WriteString("\n")
 	}
@@ -309,10 +317,7 @@ func renderCallForm(sb *strings.Builder, displayPath, parentAnchor string, cf co
 			} else {
 				rname = formatTableCodeCell(rname)
 			}
-			rtype := contract.FormatType(r.Type)
-			if r.Optional && !strings.HasSuffix(rtype, "?") {
-				rtype += "?"
-			}
+			rtype := contract.FormatOptionalType(r.Type, r.Optional)
 			desc := escapeTableCell(r.Description)
 			if desc == "" {
 				desc = "—"
@@ -328,7 +333,8 @@ func renderCallForm(sb *strings.Builder, displayPath, parentAnchor string, cf co
 }
 
 func renderTypeDef(sb *strings.Builder, td contract.TypeDef, allProfiles []string) {
-	writeAnchorHeading(sb, td.Anchor, "####", fmt.Sprintf("`%s` (%s)", td.Name, td.Kind))
+	displayName := td.Name + formatGenericSuffix(td.Generics)
+	writeAnchorHeading(sb, td.Anchor, "####", fmt.Sprintf("`%s` (%s)", displayName, td.Kind))
 
 	if len(td.Extends) > 0 {
 		exts := make([]string, len(td.Extends))
@@ -349,7 +355,7 @@ func renderTypeDef(sb *strings.Builder, td contract.TypeDef, allProfiles []strin
 	case "alias":
 		if td.Target != nil {
 			sb.WriteString("```lua\n")
-			sb.WriteString(fmt.Sprintf("---@alias %s %s\n", td.Name, contract.FormatType(*td.Target)))
+			sb.WriteString(fmt.Sprintf("---@alias %s %s\n", displayName, contract.FormatType(*td.Target)))
 			sb.WriteString("```\n\n")
 		}
 		if len(td.Choices) > 0 {
@@ -390,8 +396,10 @@ func renderTypeDef(sb *strings.Builder, td contract.TypeDef, allProfiles []strin
 				if fname == "" && f.IndexType != nil {
 					fname = "[" + contract.FormatType(*f.IndexType) + "]"
 				}
+				ft := f.Type
 				if f.Optional {
 					fname += "?"
+					ft = contract.StripTopOptional(ft)
 				}
 				def := "—"
 				if f.Default != nil {
@@ -408,9 +416,9 @@ func renderTypeDef(sb *strings.Builder, td contract.TypeDef, allProfiles []strin
 					if avail == "" {
 						avail = "all"
 					}
-					sb.WriteString(fmt.Sprintf("| %s | %s | %s | %s | %s |\n", formatTableCodeCell(fname), formatTableCodeCell(contract.FormatType(f.Type)), def, avail, desc))
+					sb.WriteString(fmt.Sprintf("| %s | %s | %s | %s | %s |\n", formatTableCodeCell(fname), formatTableCodeCell(contract.FormatType(ft)), def, avail, desc))
 				} else {
-					sb.WriteString(fmt.Sprintf("| %s | %s | %s | %s |\n", formatTableCodeCell(fname), formatTableCodeCell(contract.FormatType(f.Type)), def, desc))
+					sb.WriteString(fmt.Sprintf("| %s | %s | %s | %s |\n", formatTableCodeCell(fname), formatTableCodeCell(contract.FormatType(ft)), def, desc))
 				}
 			}
 			sb.WriteString("\n")
@@ -549,23 +557,22 @@ func formatSignature(displayPath string, cf contract.CallForm) string {
 			continue
 		}
 		opt := ""
+		pt := p.Type
 		if p.Optional {
 			opt = "?"
+			pt = contract.StripTopOptional(pt)
 		}
-		args = append(args, fmt.Sprintf("%s%s: %s", p.Name, opt, contract.FormatType(p.Type)))
+		args = append(args, fmt.Sprintf("%s%s: %s", p.Name, opt, contract.FormatType(pt)))
 	}
 	var sb strings.Builder
 	if cf.Async {
 		sb.WriteString("async ")
 	}
-	sb.WriteString(fmt.Sprintf("function %s(%s)", sigName, strings.Join(args, ", ")))
+	sb.WriteString(fmt.Sprintf("function %s%s(%s)", sigName, formatGenericSuffix(cf.Generics), strings.Join(args, ", ")))
 	if len(cf.Returns) > 0 {
 		var rets []string
 		for _, r := range cf.Returns {
-			rt := contract.FormatType(r.Type)
-			if r.Optional && !strings.HasSuffix(rt, "?") {
-				rt += "?"
-			}
+			rt := contract.FormatOptionalType(r.Type, r.Optional)
 			if r.Vararg {
 				rets = append(rets, "...: "+rt)
 			} else if r.Name != "" {

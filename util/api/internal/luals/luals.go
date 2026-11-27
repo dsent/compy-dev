@@ -56,6 +56,11 @@ type RawComment struct {
 	EndColumn int    `json:"endColumn"`
 }
 
+type RawGeneric struct {
+	Name    string    `json:"name"`
+	Extends *TypeExpr `json:"extends,omitempty"`
+}
+
 type TypeExpr struct {
 	Kind        string          `json:"kind"` // name, literal, array, generic, table, function, union, optional, code, unknown
 	Name        string          `json:"name,omitempty"`
@@ -66,15 +71,68 @@ type TypeExpr struct {
 	Comment     string          `json:"comment,omitempty"`
 	Element     *TypeExpr       `json:"element,omitempty"`
 	Base        *TypeExpr       `json:"base,omitempty"`
-	Args        []TypeExpr      `json:"args,omitempty"`
+	Args        []TypeExpr      `json:"-"`
 	Inner       *TypeExpr       `json:"inner,omitempty"`
 	Types       []TypeExpr      `json:"types,omitempty"`
 	Optional    bool            `json:"optional,omitempty"`
 	IsTuple     bool            `json:"isTuple,omitempty"`
 	Fields      []TypeTableItem `json:"fields,omitempty"`
 	Async       bool            `json:"async,omitempty"`
-	FuncArgs    []TypeFuncArg   `json:"args_func,omitempty"`
+	Generics    []RawGeneric    `json:"generics,omitempty"`
+	FuncArgs    []TypeFuncArg   `json:"-"`
 	Returns     []TypeFuncRet   `json:"returns,omitempty"`
+}
+
+// MarshalJSON writes polymorphic `args` canonically: TypeFuncArg[] when
+// Kind == "function", and TypeExpr[] for generic type arguments.
+func (t TypeExpr) MarshalJSON() ([]byte, error) {
+	type wireObj struct {
+		Kind        string          `json:"kind"`
+		Name        string          `json:"name,omitempty"`
+		Generic     bool            `json:"generic,omitempty"`
+		LiteralKind string          `json:"literalKind,omitempty"`
+		Value       any             `json:"value,omitempty"`
+		Text        string          `json:"text,omitempty"`
+		Comment     string          `json:"comment,omitempty"`
+		Element     *TypeExpr       `json:"element,omitempty"`
+		Base        *TypeExpr       `json:"base,omitempty"`
+		Args        any             `json:"args,omitempty"`
+		Inner       *TypeExpr       `json:"inner,omitempty"`
+		Types       []TypeExpr      `json:"types,omitempty"`
+		Optional    bool            `json:"optional,omitempty"`
+		IsTuple     bool            `json:"isTuple,omitempty"`
+		Fields      []TypeTableItem `json:"fields,omitempty"`
+		Async       bool            `json:"async,omitempty"`
+		Generics    []RawGeneric    `json:"generics,omitempty"`
+		Returns     []TypeFuncRet   `json:"returns,omitempty"`
+	}
+	w := wireObj{
+		Kind:        t.Kind,
+		Name:        t.Name,
+		Generic:     t.Generic,
+		LiteralKind: t.LiteralKind,
+		Value:       t.Value,
+		Text:        t.Text,
+		Comment:     t.Comment,
+		Element:     t.Element,
+		Base:        t.Base,
+		Inner:       t.Inner,
+		Types:       t.Types,
+		Optional:    t.Optional,
+		IsTuple:     t.IsTuple,
+		Fields:      t.Fields,
+		Async:       t.Async,
+		Generics:    t.Generics,
+		Returns:     t.Returns,
+	}
+	if t.Kind == "function" {
+		if len(t.FuncArgs) > 0 {
+			w.Args = t.FuncArgs
+		}
+	} else if len(t.Args) > 0 {
+		w.Args = t.Args
+	}
+	return json.Marshal(w)
 }
 
 // UnmarshalJSON handles the polymorphic `args` field (TypeExpr[] for generic,
@@ -97,6 +155,7 @@ func (t *TypeExpr) UnmarshalJSON(data []byte) error {
 		IsTuple     bool            `json:"isTuple,omitempty"`
 		Fields      []TypeTableItem `json:"fields,omitempty"`
 		Async       bool            `json:"async,omitempty"`
+		Generics    []RawGeneric    `json:"generics,omitempty"`
 		Returns     []TypeFuncRet   `json:"returns,omitempty"`
 	}
 	var r rawObj
@@ -118,6 +177,7 @@ func (t *TypeExpr) UnmarshalJSON(data []byte) error {
 	t.IsTuple = r.IsTuple
 	t.Fields = r.Fields
 	t.Async = r.Async
+	t.Generics = r.Generics
 	t.Returns = r.Returns
 
 	if len(r.Args) > 0 && string(r.Args) != "null" && string(r.Args) != "{}" {
@@ -192,6 +252,7 @@ type RawFuncReturn struct {
 
 type RawFunction struct {
 	Method         bool            `json:"method"`
+	Generics       []RawGeneric    `json:"generics"`
 	Params         []RawParam      `json:"params"`
 	ExtraParamDocs []RawParam      `json:"extraParamDocs"`
 	Returns        []RawFuncReturn `json:"returns"`
@@ -238,6 +299,7 @@ type RawField struct {
 type RawTypeDef struct {
 	Kind         string            `json:"kind"` // class, alias, enum
 	Name         string            `json:"name"`
+	Generics     []RawGeneric      `json:"generics,omitempty"`
 	Extends      []TypeExpr        `json:"extends,omitempty"`
 	Fields       []RawField        `json:"fields,omitempty"`
 	Target       *TypeExpr         `json:"target,omitempty"`
@@ -407,6 +469,7 @@ func normalizeLuaEmptyArrays(in []byte) []byte {
 		`"locals":{}`,
 		`"returns":{}`,
 		`"params":{}`,
+		`"generics":{}`,
 		`"extraParamDocs":{}`,
 		`"overloads":{}`,
 		`"fields":{}`,

@@ -3,11 +3,9 @@ package contract
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -17,7 +15,7 @@ import (
 )
 
 type BuildOptions struct {
-	Mode           string // "draft" | "strict"
+	Mode           string // "draft" only; strict contract certification is not implemented
 	LuaLSVersion   string
 	ExporterSHA256 string
 	Lockfile       *luapkg.Lockfile
@@ -26,8 +24,11 @@ type BuildOptions struct {
 // NormalizeSurface validates LuaLS raw exports + structured comment metadata and
 // produces the normalized surface contract plus per-profile filtered contracts.
 func NormalizeSurface(m *luapkg.Manifest, surf luapkg.Surface, raw *luals.RawExport, opts BuildOptions) (*SurfaceBundle, error) {
-	if opts.Mode != "draft" && opts.Mode != "strict" {
-		return nil, fmt.Errorf("invalid validation mode %q (expected draft or strict)", opts.Mode)
+	if opts.Mode == "strict" {
+		return nil, fmt.Errorf("strict contract certification is not implemented in this draft manual toolchain; use --mode draft for authoring validation and reference generation (full upstream flattening, executable registry parsing, and runtime verification are deferred)")
+	}
+	if opts.Mode != "draft" {
+		return nil, fmt.Errorf("invalid validation mode %q (only \"draft\" is supported in this toolchain)", opts.Mode)
 	}
 	allProfiles := surf.SortedProfileIDs()
 	profileSet := make(map[string]bool, len(allProfiles))
@@ -56,12 +57,13 @@ func NormalizeSurface(m *luapkg.Manifest, surf luapkg.Surface, raw *luals.RawExp
 		}
 	}
 
-	// Index imported symbols so `replaces` and aliases can distinguish pinned
-	// (expanded) upstream definitions from link-only (unexpanded) imports.
+	// Index imported symbols for draft-level replaces/alias lookups.
+	// Upstream definitions are not flattened into the contract yet, so any import
+	// exposing globals or modules stays Resolved=false and records an explicit gap.
 	importedSymbols := make(map[string]bool)
 	importsOut := make([]ImportInfo, 0, len(surf.Imports))
 	for _, imp := range surf.Imports {
-		resolved := len(imp.Files) > 0 || (len(imp.Globals) == 0 && len(imp.Modules) == 0)
+		resolved := len(imp.Globals) == 0 && len(imp.Modules) == 0
 		importsOut = append(importsOut, ImportInfo{
 			Dependency:   imp.Dependency,
 			Surface:      imp.Surface,
@@ -84,15 +86,10 @@ func NormalizeSurface(m *luapkg.Manifest, surf luapkg.Surface, raw *luals.RawExp
 		}
 	}
 
-	// Load test registries if present on disk.
-	fixturesReg, fixturesPresent, err := loadRegistryIDs(m.RepoRoot, m.Registries.Fixtures)
-	if err != nil {
-		return nil, err
-	}
-	scenariosReg, scenariosPresent, err := loadRegistryIDs(m.RepoRoot, m.Registries.Scenarios)
-	if err != nil {
-		return nil, err
-	}
+	// Check only whether registry paths exist on disk; executable registry parsing
+	// is not implemented and is reported explicitly as unverified.
+	fixturesPresent := registryFileExists(m.RepoRoot, m.Registries.Fixtures)
+	scenariosPresent := registryFileExists(m.RepoRoot, m.Registries.Scenarios)
 
 	// Track accumulated entries & named types across all files of this surface.
 	entriesByID := make(map[string]*Entry)
@@ -256,6 +253,7 @@ func NormalizeSurface(m *luapkg.Manifest, surf luapkg.Surface, raw *luals.RawExp
 				Profiles:    profiles,
 				Source:      spanToLoc(rel, rt.Span),
 				Description: rt.Description,
+				Generics:    rawGenericsToContract(rt.Generics),
 				Extends:     rt.Extends,
 				Target:      rt.Target,
 			}
@@ -832,8 +830,11 @@ func NormalizeSurface(m *luapkg.Manifest, surf luapkg.Surface, raw *luals.RawExp
 		}
 	}
 
-	// Run registry, lockfile, description, and behavior-coverage verification.
-	buildVerification := func(profileID string, profEntries []Entry, profTypes []TypeDef) (VerificationReport, error) {
+	// Record verification status honestly: every draft contract is unverified,
+	// runtime conformance is not-run, and unexpanded imports/registries/missing
+	// checks are itemized as explicit gaps.
+	buildVerification := func(profileID string, profEntries []Entry, profTypes []TypeDef) VerificationReport {
+		_ = profileID
 		regStatus := RegistryStatus{Fixtures: "missing", Scenarios: "missing"}
 		if fixturesPresent {
 			regStatus.Fixtures = "present"
@@ -847,7 +848,7 @@ func NormalizeSurface(m *luapkg.Manifest, surf luapkg.Surface, raw *luals.RawExp
 				gaps = append(gaps, VerificationGap{
 					Kind:    "unresolved-import",
 					Ref:     imp.Dependency + "/" + imp.Surface,
-					Message: fmt.Sprintf("upstream import %s/%s has no pinned definition files (files={}); imported members are unexpanded", imp.Dependency, imp.Surface),
+					Message: fmt.Sprintf("upstream import %s/%s is not flattened into the contract; imported members remain unverified", imp.Dependency, imp.Surface),
 				})
 			}
 		}
@@ -864,6 +865,12 @@ func NormalizeSurface(m *luapkg.Manifest, surf luapkg.Surface, raw *luals.RawExp
 				Ref:     m.Registries.Fixtures,
 				Message: fmt.Sprintf("fixture registry %q is missing", m.Registries.Fixtures),
 			})
+		} else {
+			gaps = append(gaps, VerificationGap{
+				Kind:    "unverified-registry",
+				Ref:     m.Registries.Fixtures,
+				Message: fmt.Sprintf("fixture registry %q is present, but executable registry resolution is not implemented in draft mode", m.Registries.Fixtures),
+			})
 		}
 		if !scenariosPresent {
 			gaps = append(gaps, VerificationGap{
@@ -871,45 +878,12 @@ func NormalizeSurface(m *luapkg.Manifest, surf luapkg.Surface, raw *luals.RawExp
 				Ref:     m.Registries.Scenarios,
 				Message: fmt.Sprintf("scenario registry %q is missing", m.Registries.Scenarios),
 			})
-		}
-		if profileID != "" {
-			prof := surf.Profiles[profileID]
-			if fixturesPresent && !fixturesReg[prof.SetupFixture] {
-				gaps = append(gaps, VerificationGap{
-					Kind:    "unresolved-fixture",
-					Ref:     prof.SetupFixture,
-					Message: fmt.Sprintf("profile %q setupFixture %q not found in %s", profileID, prof.SetupFixture, m.Registries.Fixtures),
-				})
-			}
-		}
-
-		checkFixture := func(entryID, fix string) {
-			if fix == "" {
-				return
-			}
-			if fixturesPresent && !fixturesReg[fix] {
-				gaps = append(gaps, VerificationGap{
-					Kind:    "unresolved-fixture",
-					EntryID: entryID,
-					Ref:     fix,
-					Message: fmt.Sprintf("fixture %q not found in %s", fix, m.Registries.Fixtures),
-				})
-			}
-		}
-		checkScenarios := func(entryID string, ids []string) {
-			if !scenariosPresent {
-				return
-			}
-			for _, id := range ids {
-				if !scenariosReg[id] {
-					gaps = append(gaps, VerificationGap{
-						Kind:    "unresolved-check",
-						EntryID: entryID,
-						Ref:     id,
-						Message: fmt.Sprintf("scenario %q not found in %s", id, m.Registries.Scenarios),
-					})
-				}
-			}
+		} else {
+			gaps = append(gaps, VerificationGap{
+				Kind:    "unverified-registry",
+				Ref:     m.Registries.Scenarios,
+				Message: fmt.Sprintf("scenario registry %q is present, but executable registry resolution is not implemented in draft mode", m.Registries.Scenarios),
+			})
 		}
 
 		for _, e := range profEntries {
@@ -932,18 +906,10 @@ func NormalizeSurface(m *luapkg.Manifest, surf luapkg.Surface, raw *luals.RawExp
 					})
 				}
 			}
-			checkFixture(e.ID, e.Fixture)
-			checkScenarios(e.ID, e.Checks)
-			for _, f := range e.Failures {
-				checkScenarios(e.ID, f.Checks)
-			}
 			needsChecks := e.Kind == "function" || e.Kind == "method" || e.Kind == "callback" || e.Default != nil || len(e.Failures) > 0
 			if len(e.CallForms) > 0 {
 				for _, cf := range e.CallForms {
-					checkFixture(e.ID, cf.Fixture)
-					checkScenarios(e.ID, cf.Checks)
 					for _, p := range cf.Params {
-						checkScenarios(e.ID, p.Checks)
 						if p.Default != nil && len(p.Checks) == 0 && len(cf.Checks) == 0 {
 							gaps = append(gaps, VerificationGap{
 								Kind:    "missing-checks",
@@ -952,9 +918,6 @@ func NormalizeSurface(m *luapkg.Manifest, surf luapkg.Surface, raw *luals.RawExp
 								Message: fmt.Sprintf("parameter %q of %s (case %q) declares a default without checks", p.Name, e.Path, cf.Case),
 							})
 						}
-					}
-					for _, f := range cf.Failures {
-						checkScenarios(e.ID, f.Checks)
 					}
 					if len(cf.Checks) == 0 {
 						gaps = append(gaps, VerificationGap{
@@ -992,14 +955,7 @@ func NormalizeSurface(m *luapkg.Manifest, surf luapkg.Surface, raw *luals.RawExp
 		}
 
 		for _, td := range profTypes {
-			checkFixture(td.ID, td.Fixture)
-			checkScenarios(td.ID, td.Checks)
 			for _, f := range td.Fields {
-				checkFixture(td.ID, f.Fixture)
-				checkScenarios(td.ID, f.Checks)
-				for _, fail := range f.Failures {
-					checkScenarios(td.ID, fail.Checks)
-				}
 				if (f.Default != nil || len(f.Failures) > 0) && len(f.Checks) == 0 {
 					gaps = append(gaps, VerificationGap{
 						Kind:    "missing-checks",
@@ -1011,11 +967,6 @@ func NormalizeSurface(m *luapkg.Manifest, surf luapkg.Surface, raw *luals.RawExp
 			}
 			for _, mth := range td.Methods {
 				for _, cf := range mth.CallForms {
-					checkFixture(td.ID, cf.Fixture)
-					checkScenarios(td.ID, cf.Checks)
-					for _, fail := range cf.Failures {
-						checkScenarios(td.ID, fail.Checks)
-					}
 					if len(cf.Checks) == 0 {
 						gaps = append(gaps, VerificationGap{
 							Kind:    "missing-checks",
@@ -1044,38 +995,16 @@ func NormalizeSurface(m *luapkg.Manifest, surf luapkg.Surface, raw *luals.RawExp
 			return gaps[i].Message < gaps[j].Message
 		})
 
-		status := "contract-valid"
-		if len(gaps) > 0 || opts.Mode == "draft" {
-			status = "unverified"
-		}
-		rep := VerificationReport{
-			Mode:               opts.Mode,
-			Status:             status,
+		return VerificationReport{
+			Mode:               "draft",
+			Status:             "unverified",
 			RuntimeConformance: "not-run",
 			Registries:         regStatus,
 			Gaps:               gaps,
 		}
-		if opts.Mode == "strict" && len(gaps) > 0 {
-			var lines []string
-			limit := len(gaps)
-			if limit > 12 {
-				limit = 12
-			}
-			for _, g := range gaps[:limit] {
-				lines = append(lines, fmt.Sprintf("  - [%s] %s", g.Kind, g.Message))
-			}
-			if len(gaps) > limit {
-				lines = append(lines, fmt.Sprintf("  ... and %d more gaps", len(gaps)-limit))
-			}
-			return rep, fmt.Errorf("strict contract validation failed for surface %q (%d gaps):\n%s", surf.ID, len(gaps), strings.Join(lines, "\n"))
-		}
-		return rep, nil
 	}
 
-	fullVer, err := buildVerification("", entries, types)
-	if err != nil {
-		return nil, err
-	}
+	fullVer := buildVerification("", entries, types)
 
 	lockHash := ""
 	if opts.Lockfile != nil {
@@ -1122,10 +1051,7 @@ func NormalizeSurface(m *luapkg.Manifest, surf luapkg.Surface, raw *luals.RawExp
 		prof := surf.Profiles[pid]
 		pEntries := filterEntriesForProfile(entries, pid)
 		pTypes := filterTypesForProfile(types, pid)
-		pVer, err := buildVerification(pid, pEntries, pTypes)
-		if err != nil {
-			return nil, err
-		}
+		pVer := buildVerification(pid, pEntries, pTypes)
 		byProfile[pid] = &Contract{
 			Format:       ContractFormat,
 			Package:      pkgInfo,
@@ -1366,6 +1292,7 @@ func buildCallForm(
 		Method:      fn.Method,
 		Async:       fn.Async,
 		Deprecated:  fn.Deprecated,
+		Generics:    rawGenericsToContract(fn.Generics),
 		Params:      params,
 		Returns:     rets,
 		Description: fn.Description,
@@ -1820,62 +1747,22 @@ func unionSorted(a, b []string) []string {
 	return out
 }
 
-var luaKeyRe = regexp.MustCompile(`(?m)^\s*(?:\["([^"]+)"\]|\['([^']+)'\]|([A-Za-z_][A-Za-z0-9_]*))\s*=`)
+func rawGenericsToContract(in []luals.RawGeneric) []GenericParam {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]GenericParam, len(in))
+	for i, g := range in {
+		out[i] = GenericParam{Name: g.Name, Extends: g.Extends}
+	}
+	return out
+}
 
-// loadRegistryIDs reads fixture or scenario registry IDs without executing Lua.
-// Supports JSON registries (object keys or array of strings) or Lua table registries
-// (pure literal table via luapkg, or top-level keyed entries in a Lua registry module).
-func loadRegistryIDs(repoRoot, relPath string) (map[string]bool, bool, error) {
+func registryFileExists(repoRoot, relPath string) bool {
 	if relPath == "" {
-		return nil, false, nil
+		return false
 	}
 	full := filepath.Join(repoRoot, filepath.FromSlash(relPath))
-	raw, err := os.ReadFile(full)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, false, nil
-		}
-		return nil, false, fmt.Errorf("read registry %s: %w", relPath, err)
-	}
-	ids := make(map[string]bool)
-	if strings.HasSuffix(relPath, ".json") {
-		var obj map[string]any
-		if err := json.Unmarshal(raw, &obj); err == nil {
-			for k := range obj {
-				ids[k] = true
-			}
-			return ids, true, nil
-		}
-		var arr []string
-		if err := json.Unmarshal(raw, &arr); err == nil {
-			for _, k := range arr {
-				ids[k] = true
-			}
-			return ids, true, nil
-		}
-		return nil, false, fmt.Errorf("registry %s: invalid JSON registry format", relPath)
-	}
-	// Try literal Lua module first.
-	if tbl, err := luapkg.ParseLiteralModule(relPath, string(raw)); err == nil {
-		for k := range tbl.ByKey {
-			ids[k] = true
-		}
-		for _, v := range tbl.Array {
-			if v.Kind == "string" {
-				ids[v.Str] = true
-			}
-		}
-		return ids, true, nil
-	}
-	// Fallback for executable Lua registry files (`return { ["id"] = function() ... end }`):
-	// extract top-level string keys statically without executing Lua.
-	for _, m := range luaKeyRe.FindAllStringSubmatch(string(raw), -1) {
-		for i := 1; i <= 3; i++ {
-			if m[i] != "" {
-				ids[m[i]] = true
-				break
-			}
-		}
-	}
-	return ids, true, nil
+	info, err := os.Stat(full)
+	return err == nil && !info.IsDir()
 }

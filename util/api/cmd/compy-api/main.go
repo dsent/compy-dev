@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"strings"
 
-	"compy-ide/util/api/internal/compare"
 	"compy-ide/util/api/internal/contract"
 	"compy-ide/util/api/internal/luals"
 	"compy-ide/util/api/internal/luapkg"
@@ -29,7 +28,7 @@ func main() {
 	case "validate":
 		err = runValidate(os.Args[2:])
 	case "compare":
-		err = runCompare(os.Args[2:])
+		err = fmt.Errorf("compare is not implemented in this draft manual toolchain; runtime conformance comparison is deferred to future runtime-verification work")
 	case "version":
 		expPath, err := defaultExporterPath()
 		expSHA := "unknown"
@@ -54,9 +53,8 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `Usage:
-  compy-api build    --package <api/package.lua> [--mode draft|strict] [--out <dist-dir>] [--reference <path>] [--check-drift] [--no-library] [--luals <bin>]
-  compy-api validate --package <api/package.lua> [--mode strict|draft] [--luals <bin>]
-  compy-api compare  --contract <contract.json> --observed <observed.json> [--out <results.json>]
+  compy-api build    --package <api/package.lua> [--mode draft] [--out <dist-dir>] [--reference <path>] [--check-drift] [--no-library] [--luals <bin>]
+  compy-api validate --package <api/package.lua> [--mode draft] [--luals <bin>]
   compy-api version`)
 }
 
@@ -159,7 +157,7 @@ func resolveCallerPath(p string) string {
 func runValidate(args []string) error {
 	fs := flag.NewFlagSet("validate", flag.ExitOnError)
 	pkgPath := fs.String("package", "api/package.lua", "Path to api/package.lua")
-	mode := fs.String("mode", "strict", "Validation mode: strict or draft")
+	mode := fs.String("mode", "draft", "Validation mode (only \"draft\" is supported)")
 	lualsBin := fs.String("luals", "lua-language-server", "Path to lua-language-server binary")
 	exporterPath := fs.String("exporter", "", "Optional override path to export.lua")
 	_ = fs.Parse(args)
@@ -175,7 +173,7 @@ func runValidate(args []string) error {
 func runBuild(args []string) error {
 	fs := flag.NewFlagSet("build", flag.ExitOnError)
 	pkgPath := fs.String("package", "api/package.lua", "Path to api/package.lua")
-	mode := fs.String("mode", "strict", "Validation mode: strict or draft")
+	mode := fs.String("mode", "draft", "Validation mode (only \"draft\" is supported)")
 	outDir := fs.String("out", "", "Output directory for dist/api/<profile>/ (default: <repo>/dist/api)")
 	refOut := fs.String("reference", "", "Override output path for rendered Markdown reference")
 	checkDrift := fs.Bool("check-drift", false, "Fail if rendered Markdown differs from existing reference file")
@@ -251,62 +249,6 @@ func runBuild(args []string) error {
 	fmt.Printf("Rendered reference: %s\n", refPath)
 	fmt.Printf("Contracts written under: %s\n", distBase)
 	printSummary(manifest, bundles)
-	return nil
-}
-
-func runCompare(args []string) error {
-	fs := flag.NewFlagSet("compare", flag.ExitOnError)
-	contractPath := fs.String("contract", "", "Path to generated contract.json")
-	observedPath := fs.String("observed", "", "Path to runtime observed snapshot JSON")
-	outPath := fs.String("out", "", "Optional output path for results.json")
-	_ = fs.Parse(args)
-
-	cPath := resolveCallerPath(*contractPath)
-	oPath := resolveCallerPath(*observedPath)
-	outFile := resolveCallerPath(*outPath)
-	if cPath == "" || oPath == "" {
-		return fmt.Errorf("compare requires --contract and --observed")
-	}
-	cBytes, err := os.ReadFile(cPath)
-	if err != nil {
-		return err
-	}
-	var c contract.Contract
-	if err := json.Unmarshal(cBytes, &c); err != nil {
-		return fmt.Errorf("decode contract %s: %w", cPath, err)
-	}
-	oBytes, err := os.ReadFile(oPath)
-	if err != nil {
-		return err
-	}
-	var obs compare.ObservedSnapshot
-	if err := json.Unmarshal(oBytes, &obs); err != nil {
-		return fmt.Errorf("decode observed %s: %w", oPath, err)
-	}
-	res, err := compare.Compare(&c, cBytes, obs)
-	if err != nil {
-		return err
-	}
-	encoded, err := json.MarshalIndent(res, "", "  ")
-	if err != nil {
-		return err
-	}
-	encoded = append(encoded, '\n')
-	if outFile != "" {
-		if err := os.MkdirAll(filepath.Dir(outFile), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(outFile, encoded, 0o644); err != nil {
-			return err
-		}
-	} else {
-		_, _ = os.Stdout.Write(encoded)
-	}
-	if res.Status != "passed" {
-		return fmt.Errorf("runtime comparison status=%s (missing=%d extra=%d kind=%d const=%d alias=%d scenariosFailed=%d coverageGaps=%d)",
-			res.Status, res.Summary.MissingMembers, res.Summary.ExtraMembers, res.Summary.KindMismatches,
-			res.Summary.ConstantMismatches, res.Summary.AliasMismatches, res.Summary.ScenariosFailed, res.Summary.CoverageGaps)
-	}
 	return nil
 }
 

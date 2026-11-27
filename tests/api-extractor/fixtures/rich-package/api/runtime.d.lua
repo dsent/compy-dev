@@ -9,6 +9,16 @@
 ---RGB triplet (0-255 per channel).
 ---@alias ColorRGB [integer, integer, integer]
 
+---Event handler with optional boolean return.
+---@alias EventHandler fun(...: any): boolean?
+
+---Line filter with multiple optional returns.
+---@alias LineFilter fun(line: string): boolean, string?, integer?
+
+---Generic container box.
+---@class Box<T>
+---@field value T Stored value.
+
 ---Configuration options for text input.
 ---@class InputConfig
 -- api.field: {"default": true, "checks": ["input.clearonsubmit"]}
@@ -136,3 +146,30 @@ compy.compass = {}
 ---Return magnetic heading in degrees.
 ---@return integer degrees Heading from 0 to 359.
 function compy.compass.heading() end
+
+-- api: {"checks": ["helpers.clone"]}
+---Return a shallow copy preserving the input type.
+---@generic T
+---@param obj T Value to clone.
+---@return T copy Cloned value.
+function cloneValue(obj) end
+
+-- api: {"checks": ["helpers.map"]}
+---Transform table values while preserving keys.
+---@generic K, V, R
+---@param t table<K, V> Source table.
+---@param f fun(v: V): R Mapping function.
+---@return table<K, R> mapped Mapped table.
+function mapTable(t, f) end
+
+-- api: {"checks": ["helpers.freeze"]}
+---Return a bounded generic table reference.
+---@generic T : table
+---@param t T Table to freeze.
+---@return T frozen Frozen table.
+function freezeTable(t) end
+
+-- api: {"checks": ["gfx.draw-line"]}
+---Draw connected line segments via aliased graphics call.
+---@type fun(ax: number, ay: number, bx: number, by: number, ...: number) | fun(points: number[])
+drawLine = love.graphics.line

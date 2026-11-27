@@ -6,7 +6,7 @@
     },
     "extractor": {
       "format": "compy-api/v1",
-      "exporterSha256": "dd65512226bf2d09b89e98b6a2a4a21e0da31dd127ee4fbc52e49a5688f3a6a7"
+      "exporterSha256": "f8f0cdc8ff50b705ee2e8c462394a4a83a1dcb90c45f9bc22208c238d0620f8d"
     }
   },
   "dependencies": {
@@ -21,7 +21,7 @@
       "repository": "https://love2d.org/wiki/Main_Page",
       "revision": "11.5",
       "files": {
-        "api/upstream/love.d.lua": "27c96220572d8ca05b7a8038039d01faa80ff6d11df7f16a8fbccc61240a6799"
+        "api/upstream/love.d.lua": "41be4830ca85da7c0af976a7d6c54421cc74308f8a05b7e292bbcff09a0fc0ff"
       }
     }
   }

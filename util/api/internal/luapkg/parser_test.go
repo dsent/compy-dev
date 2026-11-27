@@ -139,3 +139,67 @@ func TestLoadAndValidateLockfileExporterSHA(t *testing.T) {
 		t.Fatalf("expected exporter SHA-256 mismatch error, got: %v", err)
 	}
 }
+
+func TestLoadAndValidateLockfileRequiresHashForEverySelectedImportFile(t *testing.T) {
+	dir := t.TempDir()
+	apiDir := filepath.Join(dir, "api")
+	_ = os.MkdirAll(apiDir, 0o755)
+	_ = os.WriteFile(filepath.Join(apiDir, "a.d.lua"), []byte("---@meta\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(apiDir, "up.d.lua"), []byte("---@meta\nfunction ipairs(t) end\n"), 0o644)
+	pkg := `return {
+  format = "compy-api/v1",
+  name = "unsigned-import",
+  dependencies = {
+    ["lua-5.1"] = {
+      repository = "https://www.lua.org/manual/5.1/",
+      revision = "5.1.5",
+      surfaces = { "lua51.base" },
+      kind = "upstream",
+    },
+  },
+  surfaces = {
+    s = {
+      files = { "api/a.d.lua" },
+      imports = {
+        {
+          dependency = "lua-5.1",
+          surface = "lua51.base",
+          globals = { "ipairs" },
+          files = { "api/up.d.lua" },
+        },
+      },
+      exports = { { kind = "global", name = "_G" } },
+      profiles = {
+        p = { runner = "r", setupFixture = "f", features = {} },
+      },
+    },
+  },
+}
+`
+	pkgPath := filepath.Join(apiDir, "package.lua")
+	_ = os.WriteFile(pkgPath, []byte(pkg), 0o644)
+	m, err := LoadManifest(pkgPath)
+	if err != nil {
+		t.Fatalf("LoadManifest failed: %v", err)
+	}
+	lockJSON := `{
+  "format": "compy-api-lock/v1",
+  "tools": {
+    "luals": { "version": "3.19.2" },
+    "extractor": { "format": "compy-api/v1" }
+  },
+  "dependencies": {
+    "lua-5.1": {
+      "repository": "https://www.lua.org/manual/5.1/",
+      "revision": "5.1.5",
+      "files": {}
+    }
+  }
+}`
+	_ = os.WriteFile(filepath.Join(apiDir, "dependencies.lock.json"), []byte(lockJSON), 0o644)
+
+	_, err = LoadAndValidateLockfile(m, "")
+	if err == nil || !strings.Contains(err.Error(), "without a SHA-256 entry") {
+		t.Fatalf("expected missing SHA-256 entry error for selected import file, got: %v", err)
+	}
+}

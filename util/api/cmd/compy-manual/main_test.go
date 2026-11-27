@@ -10,6 +10,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"compy-ide/util/api/internal/contract"
+	"compy-ide/util/api/internal/luals"
+	"compy-ide/util/api/internal/luapkg"
+	"compy-ide/util/api/internal/render"
 )
 
 func execCommand(name string, args ...string) (string, error) {
@@ -499,5 +504,204 @@ func TestAssembledManualFormattingAndMarkdownlint(t *testing.T) {
 	cmd.Dir = tmp
 	if lintOut, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("markdownlint-cli2 failed:\n%s", string(lintOut))
+	}
+}
+
+func makeRenderedChapterFixture(name, title, desc, surfaceID, surfaceTitle, fnName, fnDesc, verifyStatus string) string {
+	manifest := &luapkg.Manifest{
+		Format:      luapkg.PackageFormat,
+		Name:        name,
+		Title:       title,
+		Description: desc,
+	}
+	c := &contract.Contract{
+		Format:       contract.ContractFormat,
+		Surface:      surfaceID,
+		SurfaceTitle: surfaceTitle,
+		SurfaceDesc:  "Loaded in `" + name + "`.",
+		Profile:      contract.ProfileInfo{ID: name + "-default"},
+		Exports:      []contract.ExportRoot{{Kind: "global", Name: "_G", Preload: name}},
+		Entries: []contract.Entry{
+			{
+				ID:         surfaceID + ":global:_G:" + fnName,
+				Surface:    surfaceID,
+				Anchor:     contract.MakeAnchor(surfaceID, "global", fnName),
+				Path:       fnName,
+				Name:       fnName,
+				Kind:       "function",
+				ExportRoot: contract.ExportRoot{Kind: "global", Name: "_G", Preload: name},
+				CallForms: []contract.CallForm{
+					{
+						Case:        "default",
+						Description: fnDesc,
+						Params: []contract.Param{
+							{Name: "value", Optional: true, Type: luals.TypeExpr{Kind: "name", Name: "string"}, Description: "Input value."},
+						},
+						Returns: []contract.Return{
+							{Position: 1, Name: "ok", Type: luals.TypeExpr{Kind: "name", Name: "boolean"}, Description: "Result flag."},
+						},
+					},
+				},
+			},
+		},
+		Verification: contract.VerificationReport{
+			Mode:               "draft",
+			Status:             verifyStatus,
+			RuntimeConformance: "not-run",
+		},
+	}
+	bundle := &contract.SurfaceBundle{
+		SurfaceID:     surfaceID,
+		Full:          c,
+		AllProfileIDs: []string{name + "-default"},
+		ByProfile:     map[string]*contract.Contract{name + "-default": c},
+	}
+	return render.RenderMarkdown(manifest, []*contract.SurfaceBundle{bundle})
+}
+
+func TestStripCurrentRendererPreamblePreservesUserProseAndSingleNotation(t *testing.T) {
+	ch1 := makeRenderedChapterFixture(
+		"alpha",
+		"Alpha API Reference",
+		"Alpha overview.\n\n> User note in preamble: keep this blockquote.",
+		"alpha.surface",
+		"Alpha Commands",
+		"alphaRun",
+		"Run alpha.\n\n> User note in body: preserve this blockquote too.",
+		"unverified",
+	)
+	ch2 := makeRenderedChapterFixture(
+		"beta",
+		"Beta API Reference",
+		"Beta overview.",
+		"beta.surface",
+		"Beta Commands",
+		"betaRun",
+		"Run beta.",
+		"contract-valid",
+	)
+
+	// Confirm the real renderer actually emitted both preamble blocks we expect to strip.
+	if !strings.Contains(ch1, "Target API reference generated from LuaCATS definitions ahead of runtime") {
+		t.Fatalf("expected unverified renderer notice in ch1:\n%s", ch1)
+	}
+	if !strings.Contains(ch2, "API reference generated from validated LuaCATS definitions.") {
+		t.Fatalf("expected validated renderer notice in ch2:\n%s", ch2)
+	}
+	if !strings.Contains(ch1, "Signature blocks use") || !strings.Contains(ch2, "Signature blocks use") {
+		t.Fatalf("expected signature notation paragraph in both rendered chapters")
+	}
+
+	c1 := strings.Repeat("a", 40)
+	c2 := strings.Repeat("b", 40)
+	m := &ManualManifest{
+		Format:      manualFormat,
+		Title:       "Compy API Reference",
+		Description: "Combined reference built from real RenderMarkdown output.",
+		Status:      "draft",
+		Audience:    "user",
+		Output:      "api.md",
+		Notice: &ManualNotice{
+			Heading: "Upcoming API",
+			Body:    "This draft describes planned commands. Changes need verification on target builds.",
+		},
+		Intro: []string{
+			"Combined reference introduction.",
+		},
+		Chapters: []ChapterSpec{
+			{
+				ID:            "alpha",
+				Title:         "Alpha",
+				Repository:    "https://github.com/example/alpha",
+				Branch:        "main",
+				Commit:        c1,
+				ReferencePath: "docs/api.md",
+				SHA256:        shaHex(ch1),
+				Status:        "pinned",
+			},
+			{
+				ID:            "beta",
+				Title:         "Beta",
+				Repository:    "https://github.com/example/beta",
+				Branch:        "main",
+				Commit:        c2,
+				ReferencePath: "docs/api.md",
+				SHA256:        shaHex(ch2),
+				Status:        "pinned",
+			},
+		},
+	}
+
+	loaded := []LoadedChapter{
+		{Spec: m.Chapters[0], Content: ch1, ActualSHA: shaHex(ch1), ActualHead: c1},
+		{Spec: m.Chapters[1], Content: ch2, ActualSHA: shaHex(ch2), ActualHead: c2},
+	}
+
+	out, _, err := AssembleManual(m, loaded)
+	if err != nil {
+		t.Fatalf("AssembleManual failed: %v", err)
+	}
+
+	// Book-top draft notice is preserved.
+	if !strings.Contains(out, "> **Upcoming API:** This draft describes planned commands.") {
+		t.Errorf("missing book-top draft notice")
+	}
+	// Per-chapter generated notices are stripped completely (no dangling wrapped second line either).
+	for _, unwanted := range []string{
+		"Target API reference generated from LuaCATS definitions",
+		"conformance verification.",
+		"API reference generated from validated LuaCATS definitions.",
+		"conformance has not yet been recorded.",
+	} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("unexpected per-chapter generated notice fragment remained: %q", unwanted)
+		}
+	}
+	// Signature notation appears exactly once, at the top before Contents.
+	if got := strings.Count(out, "Signature blocks use"); got != 1 {
+		t.Errorf("expected signature notation paragraph exactly once, got %d", got)
+	}
+	contentsIdx := strings.Index(out, "## Contents")
+	notationIdx := strings.Index(out, "Signature blocks use")
+	if notationIdx < 0 || contentsIdx < 0 || notationIdx > contentsIdx {
+		t.Errorf("expected signature notation paragraph before ## Contents (notation=%d, contents=%d)", notationIdx, contentsIdx)
+	}
+	// User blockquotes and signature code blocks survive untouched.
+	for _, mustKeep := range []string{
+		"> User note in preamble: keep this blockquote.",
+		"> User note in body: preserve this blockquote too.",
+		"function alphaRun(value?: string) -> ok: boolean",
+		"function betaRun(value?: string) -> ok: boolean",
+	} {
+		if !strings.Contains(out, mustKeep) {
+			t.Errorf("expected user content or signature to be preserved: %q", mustKeep)
+		}
+	}
+
+	// When manifest.Notice is omitted, fallback draft warning still appears at book top.
+	mNoNotice := *m
+	mNoNotice.Notice = nil
+	outFallback, _, err := AssembleManual(&mNoNotice, loaded)
+	if err != nil {
+		t.Fatalf("AssembleManual without manifest notice failed: %v", err)
+	}
+	if !strings.Contains(outFallback, "> Target API reference generated from LuaCATS definitions ahead of runtime") {
+		t.Errorf("expected fallback draft notice at book top when manifest.Notice is nil")
+	}
+	if strings.Count(outFallback, "Target API reference generated from LuaCATS definitions") != 1 {
+		t.Errorf("expected fallback draft notice exactly once")
+	}
+
+	// Verify markdownlint-cli2 passes on assembled real-renderer output.
+	if _, err := exec.LookPath("markdownlint-cli2"); err != nil {
+		t.Log("markdownlint-cli2 not on PATH; skipping external lint check")
+		return
+	}
+	tmp := t.TempDir()
+	writeTestFile(t, filepath.Join(tmp, "api.md"), out)
+	cmd := exec.Command("markdownlint-cli2", "--no-globs", "api.md")
+	cmd.Dir = tmp
+	if lintOut, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("markdownlint-cli2 failed on real-renderer assembled manual:\n%s", string(lintOut))
 	}
 }

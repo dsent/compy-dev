@@ -251,3 +251,65 @@ func TestLongFailureMessageAndNonCallableFieldFences(t *testing.T) {
 		}
 	}
 }
+
+func TestAliasEntryRendersTypeAndFailures(t *testing.T) {
+	m := &luapkg.Manifest{Format: "compy-api/v1", Name: "shapes", Title: "Shapes API"}
+	c := &contract.Contract{
+		Format:  contract.ContractFormat,
+		Surface: "shapesticker.shapes",
+		Profile: contract.ProfileInfo{ID: "default"},
+		Verification: contract.VerificationReport{
+			Mode:               "draft",
+			Status:             "unverified",
+			RuntimeConformance: "not-run",
+		},
+		Exports: []contract.ExportRoot{{Kind: "global", Name: "_G"}},
+		Entries: []contract.Entry{
+			{
+				ID:          "shapesticker.shapes:global:_G:line",
+				Surface:     "shapesticker.shapes",
+				ExportRoot:  contract.ExportRoot{Kind: "global", Name: "_G"},
+				Path:        "line",
+				Name:        "line",
+				Kind:        "alias",
+				Anchor:      "shapesticker-shapes-global-line",
+				Profiles:    []string{"default"},
+				AliasOf:     "gfx.line",
+				Description: "Draw connected straight line segments.",
+				Type: &luals.TypeExpr{
+					Kind: "function",
+					FuncArgs: []luals.TypeFuncArg{
+						{Name: "points", Type: luals.TypeExpr{Kind: "array", Element: &luals.TypeExpr{Kind: "name", Name: "number"}}},
+					},
+				},
+				Failures: []metadata.Failure{
+					{
+						ID:        "shapes.line.invalid-args",
+						Condition: "Fewer than two points or non-number coordinates.",
+						Channel:   "raises",
+						Checks:    []string{"shapes.line.invalid-args"},
+					},
+				},
+			},
+		},
+	}
+	bundle := &contract.SurfaceBundle{
+		SurfaceID:     "shapesticker.shapes",
+		AllProfileIDs: []string{"default"},
+		Full:          c,
+		ByProfile:     map[string]*contract.Contract{"default": c},
+	}
+
+	md := RenderMarkdown(m, []*contract.SurfaceBundle{bundle})
+	for _, want := range []string{
+		"```text\nline: fun(points: number[])\n```",
+		"Alias of `gfx.line` (same runtime object).",
+		"Failures:",
+		"`shapes.line.invalid-args`",
+		"Fewer than two points or non-number coordinates.",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("alias Markdown missing %q:\n%s", want, md)
+		}
+	}
+}

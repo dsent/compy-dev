@@ -16,10 +16,118 @@
     "entries",
     "types"
   ],
+  "$defs": {
+    "sourceLoc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "line", "column", "endLine", "endColumn"],
+      "properties": {
+        "file": { "type": "string" },
+        "line": { "type": "integer" },
+        "column": { "type": "integer" },
+        "endLine": { "type": "integer" },
+        "endColumn": { "type": "integer" }
+      }
+    },
+    "genericParam": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "extends": { "$ref": "#/$defs/typeExpr" }
+      }
+    },
+    "typeExpr": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": [
+            "name",
+            "literal",
+            "array",
+            "generic",
+            "table",
+            "function",
+            "union",
+            "optional",
+            "code",
+            "unknown"
+          ]
+        },
+        "name": { "type": "string" },
+        "generic": { "type": "boolean" },
+        "literalKind": { "type": "string" },
+        "value": {},
+        "text": { "type": "string" },
+        "comment": { "type": "string" },
+        "element": { "$ref": "#/$defs/typeExpr" },
+        "base": { "$ref": "#/$defs/typeExpr" },
+        "args": { "type": "array" },
+        "inner": { "$ref": "#/$defs/typeExpr" },
+        "types": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/typeExpr" }
+        },
+        "optional": { "type": "boolean" },
+        "isTuple": { "type": "boolean" },
+        "fields": { "type": "array" },
+        "async": { "type": "boolean" },
+        "generics": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/genericParam" }
+        },
+        "returns": { "type": "array" }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "condition", "channel", "checks"],
+      "properties": {
+        "id": { "type": "string" },
+        "condition": { "type": "string" },
+        "channel": { "enum": ["raises", "returns", "callback", "device"] },
+        "checks": { "type": "array", "items": { "type": "string" } },
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    },
+    "callForm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case", "method", "params", "returns", "profiles", "source"],
+      "properties": {
+        "case": { "type": "string" },
+        "method": { "type": "boolean" },
+        "receiver": { "type": "string" },
+        "async": { "type": "boolean" },
+        "deprecated": { "type": "boolean" },
+        "generics": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/genericParam" }
+        },
+        "params": { "type": "array" },
+        "returns": { "type": "array" },
+        "description": { "type": "string" },
+        "profiles": { "type": "array", "items": { "type": "string" } },
+        "checks": { "type": "array", "items": { "type": "string" } },
+        "failures": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/failure" }
+        },
+        "fixture": { "type": "string" },
+        "source": { "$ref": "#/$defs/sourceLoc" }
+      }
+    }
+  },
   "properties": {
     "format": { "const": "compy-api-contract/v1" },
     "package": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["name", "format"],
       "properties": {
         "name": { "type": "string" },
@@ -29,8 +137,11 @@
       }
     },
     "surface": { "type": "string" },
+    "surfaceTitle": { "type": "string" },
+    "surfaceDescription": { "type": "string" },
     "profile": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["id", "runner", "setupFixture", "features", "luaVersion", "required"],
       "properties": {
         "id": { "type": "string" },
@@ -45,6 +156,7 @@
     },
     "provenance": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["lualsVersion", "extractorFormat", "packageSha256", "exporterSha256", "sourceFiles", "dependencies"],
       "properties": {
         "lualsVersion": { "type": "string" },
@@ -56,6 +168,7 @@
           "type": "array",
           "items": {
             "type": "object",
+            "additionalProperties": false,
             "required": ["path", "sha256"],
             "properties": {
               "path": { "type": "string" },
@@ -68,13 +181,15 @@
     },
     "verification": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["mode", "status", "runtimeConformance", "registries", "gaps"],
       "properties": {
-        "mode": { "enum": ["draft", "strict"] },
-        "status": { "enum": ["unverified", "contract-valid"] },
-        "runtimeConformance": { "enum": ["not-run"] },
+        "mode": { "const": "draft" },
+        "status": { "const": "unverified" },
+        "runtimeConformance": { "const": "not-run" },
         "registries": {
           "type": "object",
+          "additionalProperties": false,
           "required": ["fixtures", "scenarios"],
           "properties": {
             "fixtures": { "enum": ["missing", "present"] },
@@ -85,6 +200,7 @@
           "type": "array",
           "items": {
             "type": "object",
+            "additionalProperties": false,
             "required": ["kind", "message"],
             "properties": {
               "kind": { "type": "string" },
@@ -96,9 +212,131 @@
         }
       }
     },
-    "exports": { "type": "array" },
-    "imports": { "type": "array" },
-    "entries": { "type": "array" },
-    "types": { "type": "array" }
+    "exports": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "name"],
+        "properties": {
+          "kind": { "enum": ["global", "module"] },
+          "name": { "type": "string" },
+          "moduleFile": { "type": "string" },
+          "preload": { "type": "string" }
+        }
+      }
+    },
+    "imports": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["dependency", "surface", "resolved"],
+        "properties": {
+          "dependency": { "type": "string" },
+          "surface": { "type": "string" },
+          "globals": { "type": "array", "items": { "type": "string" } },
+          "modules": { "type": "array", "items": { "type": "string" } },
+          "files": { "type": "array", "items": { "type": "string" } },
+          "resolved": { "type": "boolean" },
+          "referenceUrl": { "type": "string" },
+          "notes": { "type": "string" }
+        }
+      }
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "surface",
+          "exportRoot",
+          "path",
+          "name",
+          "kind",
+          "anchor",
+          "profiles",
+          "source",
+          "provenance"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "surface": { "type": "string" },
+          "exportRoot": { "type": "object" },
+          "path": { "type": "string" },
+          "name": { "type": "string" },
+          "parentPath": { "type": "string" },
+          "indexKeyKind": { "type": "string" },
+          "indexKey": {},
+          "kind": { "type": "string" },
+          "anchor": { "type": "string" },
+          "profiles": { "type": "array", "items": { "type": "string" } },
+          "source": { "$ref": "#/$defs/sourceLoc" },
+          "description": { "type": "string" },
+          "type": { "$ref": "#/$defs/typeExpr" },
+          "members": { "type": "string" },
+          "keyType": { "$ref": "#/$defs/typeExpr" },
+          "valueType": { "$ref": "#/$defs/typeExpr" },
+          "callForms": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/callForm" }
+          },
+          "literal": { "type": "object" },
+          "aliasOf": { "type": "string" },
+          "default": { "type": "object" },
+          "initial": { "type": "object" },
+          "enumValues": { "type": "array" },
+          "checks": { "type": "array", "items": { "type": "string" } },
+          "failures": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/failure" }
+          },
+          "fixture": { "type": "string" },
+          "replaces": { "type": "string" },
+          "provenance": { "type": "string" }
+        }
+      }
+    },
+    "types": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "surface", "name", "kind", "anchor", "profiles", "source"],
+        "properties": {
+          "id": { "type": "string" },
+          "surface": { "type": "string" },
+          "name": { "type": "string" },
+          "kind": { "enum": ["class", "alias", "enum"] },
+          "anchor": { "type": "string" },
+          "profiles": { "type": "array", "items": { "type": "string" } },
+          "source": { "$ref": "#/$defs/sourceLoc" },
+          "description": { "type": "string" },
+          "generics": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/genericParam" }
+          },
+          "extends": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/typeExpr" }
+          },
+          "members": { "type": "string" },
+          "target": { "$ref": "#/$defs/typeExpr" },
+          "choices": { "type": "array" },
+          "fields": { "type": "array" },
+          "methods": { "type": "array" },
+          "enumValues": { "type": "array" },
+          "fixture": { "type": "string" },
+          "checks": { "type": "array", "items": { "type": "string" } },
+          "failures": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/failure" }
+          },
+          "replaces": { "type": "string" }
+        }
+      }
+    }
   }
 }

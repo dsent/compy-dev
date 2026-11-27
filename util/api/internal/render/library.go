@@ -27,10 +27,11 @@ func WriteEditorLibrary(outDir string, c *contract.Contract) error {
 	// Emit named types first.
 	for _, td := range c.Types {
 		writeDocComment(&sb, td.Description)
+		typeNameWithGen := td.Name + formatGenericSuffix(td.Generics)
 		switch td.Kind {
 		case "alias":
 			if td.Target != nil {
-				sb.WriteString(fmt.Sprintf("---@alias %s %s\n\n", td.Name, contract.FormatType(*td.Target)))
+				sb.WriteString(fmt.Sprintf("---@alias %s %s\n\n", typeNameWithGen, contract.FormatType(*td.Target)))
 			}
 		case "enum":
 			sb.WriteString(fmt.Sprintf("---@enum %s\n", td.Name))
@@ -45,8 +46,15 @@ func WriteEditorLibrary(outDir string, c *contract.Contract) error {
 			}
 			sb.WriteString("}\n\n")
 		case "class":
+			hasIndexField := false
+			for _, f := range td.Fields {
+				if f.IndexType != nil {
+					hasIndexField = true
+					break
+				}
+			}
 			exact := ""
-			if td.Members == "closed" {
+			if td.Members == "closed" && !hasIndexField {
 				exact = "(exact) "
 			}
 			if len(td.Extends) > 0 {
@@ -54,9 +62,9 @@ func WriteEditorLibrary(outDir string, c *contract.Contract) error {
 				for i, e := range td.Extends {
 					exts[i] = contract.FormatType(e)
 				}
-				sb.WriteString(fmt.Sprintf("---@class %s%s : %s\n", exact, td.Name, strings.Join(exts, ", ")))
+				sb.WriteString(fmt.Sprintf("---@class %s%s : %s\n", exact, typeNameWithGen, strings.Join(exts, ", ")))
 			} else {
-				sb.WriteString(fmt.Sprintf("---@class %s%s\n", exact, td.Name))
+				sb.WriteString(fmt.Sprintf("---@class %s%s\n", exact, typeNameWithGen))
 			}
 			for _, f := range td.Fields {
 				vis := ""
@@ -64,9 +72,12 @@ func WriteEditorLibrary(outDir string, c *contract.Contract) error {
 					vis = f.Visibility + " "
 				}
 				opt := ""
+				ftExpr := f.Type
 				if f.Optional {
 					opt = "?"
+					ftExpr = contract.StripTopOptional(ftExpr)
 				}
+				ft := contract.FormatType(ftExpr)
 				fname := f.Name
 				if fname == "" && f.IndexType != nil {
 					fname = "[" + contract.FormatType(*f.IndexType) + "]"
@@ -75,7 +86,7 @@ func WriteEditorLibrary(outDir string, c *contract.Contract) error {
 				if f.Description != "" {
 					desc = " " + strings.ReplaceAll(strings.TrimSpace(f.Description), "\n", " ")
 				}
-				sb.WriteString(fmt.Sprintf("---@field %s%s%s %s%s\n", vis, fname, opt, contract.FormatType(f.Type), desc))
+				sb.WriteString(fmt.Sprintf("---@field %s%s%s %s%s\n", vis, fname, opt, ft, desc))
 			}
 			if len(td.Methods) > 0 {
 				sb.WriteString(fmt.Sprintf("local %s = {}\n\n", td.Name))
@@ -140,36 +151,145 @@ func WriteEditorLibrary(outDir string, c *contract.Contract) error {
 	}
 
 	// Emit profile-specific LuaLS settings `.luarc.json`.
-	var importedGlobals []string
+	// `workspace.library` stays empty here so checking the library directory
+	// directly does not load its own `.d.lua` files twice; consumer workspaces
+	// point their own `workspace.library` at this directory.
+	// `diagnostics.globals` always serializes as a JSON array (`[]`, never `null`)
+	// containing root global identifiers only (never dotted sub-paths).
+	importedGlobals := make([]string, 0)
 	seenImp := make(map[string]bool)
+	addRootGlobal := func(name string) {
+		root := name
+		if dot := strings.IndexByte(root, '.'); dot >= 0 {
+			root = root[:dot]
+		}
+		if root == "" || seenImp[root] {
+			return
+		}
+		seenImp[root] = true
+		importedGlobals = append(importedGlobals, root)
+	}
 	for _, imp := range c.Imports {
 		for _, g := range imp.Globals {
-			if !seenImp[g] {
-				seenImp[g] = true
-				importedGlobals = append(importedGlobals, g)
-			}
+			addRootGlobal(g)
 		}
 		for _, mod := range imp.Modules {
-			if !seenImp[mod] {
-				seenImp[mod] = true
-				importedGlobals = append(importedGlobals, mod)
-			}
+			addRootGlobal(mod)
 		}
 	}
 	sort.Strings(importedGlobals)
 
 	luarc := map[string]any{
 		"runtime.version":          c.Profile.LuaVersion,
-		"workspace.library":        []string{"."},
+		"workspace.library":        []string{},
 		"workspace.checkThirdParty": false,
 		"diagnostics.disable":      []string{"duplicate-set-field"},
 		"diagnostics.globals":      importedGlobals,
+		"diagnostics.severity": map[string]string{
+			"undefined-field": "Warning",
+		},
+	}
+	if builtins := buildRuntimeBuiltins(c.Imports); builtins != nil {
+		luarc["runtime.builtin"] = builtins
 	}
 	luarcBytes, err := json.MarshalIndent(luarc, "", "  ")
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(outDir, ".luarc.json"), append(luarcBytes, '\n'), 0o644)
+}
+
+var lualsBuiltinLibs = []string{
+	"basic",
+	"bit",
+	"bit32",
+	"builtin",
+	"coroutine",
+	"debug",
+	"ffi",
+	"io",
+	"jit",
+	"jit.profile",
+	"jit.util",
+	"math",
+	"os",
+	"package",
+	"string",
+	"string.buffer",
+	"table",
+	"table.clear",
+	"table.new",
+	"utf8",
+}
+
+// buildRuntimeBuiltins selectively disables LuaLS standard library builtins that
+// are not imported by the surface when the surface declares explicit Lua runtime
+// imports (e.g., board.prompt enables basic/coroutine/table/string/math and
+// disables os/debug/io/package/ffi/jit/utf8 so prompt-only `io.write` works
+// while `os.remove` and `io.open` are rejected).
+func buildRuntimeBuiltins(imports []contract.ImportInfo) map[string]string {
+	hasLuaRuntimeImport := false
+	for _, imp := range imports {
+		if strings.HasPrefix(imp.Dependency, "lua-") || strings.HasPrefix(imp.Dependency, "luajit") ||
+			strings.HasPrefix(imp.Surface, "lua51.") || strings.HasPrefix(imp.Surface, "luajit.") {
+			hasLuaRuntimeImport = true
+			break
+		}
+	}
+	if !hasLuaRuntimeImport {
+		return nil
+	}
+	builtins := make(map[string]string, len(lualsBuiltinLibs))
+	for _, lib := range lualsBuiltinLibs {
+		builtins[lib] = "disable"
+	}
+	builtins["builtin"] = "enable"
+	for _, imp := range imports {
+		if strings.HasSuffix(imp.Surface, ".base") || imp.Surface == "base" {
+			builtins["basic"] = "enable"
+		}
+		for _, mod := range imp.Modules {
+			if _, ok := builtins[mod]; ok {
+				builtins[mod] = "enable"
+			}
+		}
+		for _, g := range imp.Globals {
+			if g == "utf8" {
+				builtins["utf8"] = "enable"
+			}
+		}
+	}
+	return builtins
+}
+
+func formatGenericSuffix(generics []contract.GenericParam) string {
+	if len(generics) == 0 {
+		return ""
+	}
+	parts := make([]string, len(generics))
+	for i, g := range generics {
+		if g.Extends != nil {
+			parts[i] = g.Name + ": " + contract.FormatType(*g.Extends)
+		} else {
+			parts[i] = g.Name
+		}
+	}
+	return "<" + strings.Join(parts, ", ") + ">"
+}
+
+func formatGenericTag(generics []contract.GenericParam) string {
+	if len(generics) == 0 {
+		return ""
+	}
+	parts := make([]string, len(generics))
+	for i, g := range generics {
+		if g.Extends != nil {
+			parts[i] = g.Name + ": " + contract.FormatType(*g.Extends)
+		} else {
+			parts[i] = g.Name
+		}
+	}
+	return "---@generic " + strings.Join(parts, ", ") + "\n"
 }
 
 func writeEntryStub(sb *strings.Builder, e contract.Entry, targetPath string) {
@@ -196,6 +316,9 @@ func writeEntryStub(sb *strings.Builder, e contract.Entry, targetPath string) {
 		sb.WriteString("}\n\n")
 	case "alias":
 		writeDocComment(sb, e.Description)
+		if e.Type != nil {
+			sb.WriteString(fmt.Sprintf("---@type %s\n", contract.FormatType(*e.Type)))
+		}
 		sb.WriteString(fmt.Sprintf("%s = %s\n\n", targetPath, e.AliasOf))
 	case "constant":
 		writeDocComment(sb, e.Description)
@@ -234,29 +357,32 @@ func writeCallFormStub(sb *strings.Builder, targetPath string, cf contract.CallF
 	if cf.Deprecated {
 		sb.WriteString("---@deprecated\n")
 	}
+	if len(cf.Generics) > 0 {
+		sb.WriteString(formatGenericTag(cf.Generics))
+	}
 	var argNames []string
 	for _, p := range cf.Params {
 		opt := ""
+		ptExpr := p.Type
 		if p.Optional && !p.Vararg {
 			opt = "?"
+			ptExpr = contract.StripTopOptional(ptExpr)
 		}
+		pt := contract.FormatType(ptExpr)
 		desc := ""
 		if p.Description != "" {
 			desc = " " + strings.ReplaceAll(strings.TrimSpace(p.Description), "\n", " ")
 		}
 		if p.Vararg {
-			sb.WriteString(fmt.Sprintf("---@param ... %s%s\n", contract.FormatType(p.Type), desc))
+			sb.WriteString(fmt.Sprintf("---@param ... %s%s\n", pt, desc))
 			argNames = append(argNames, "...")
 		} else {
-			sb.WriteString(fmt.Sprintf("---@param %s%s %s%s\n", p.Name, opt, contract.FormatType(p.Type), desc))
+			sb.WriteString(fmt.Sprintf("---@param %s%s %s%s\n", p.Name, opt, pt, desc))
 			argNames = append(argNames, p.Name)
 		}
 	}
 	for _, r := range cf.Returns {
-		rt := contract.FormatType(r.Type)
-		if r.Optional && !strings.HasSuffix(rt, "?") {
-			rt += "?"
-		}
+		rt := contract.FormatOptionalType(r.Type, r.Optional)
 		rname := r.Name
 		if r.Vararg {
 			rname = "..."

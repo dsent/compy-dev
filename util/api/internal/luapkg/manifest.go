@@ -692,6 +692,18 @@ func LoadAndValidateLockfile(m *Manifest, exporterSHA256 string) (*Lockfile, err
 			}
 		}
 	}
+	// Require a pinned SHA-256 entry for every import file selected by any surface.
+	for _, sID := range m.SortedSurfaceIDs() {
+		surf := m.Surfaces[sID]
+		for _, imp := range surf.Imports {
+			ld := lock.Dependencies[imp.Dependency]
+			for _, rel := range imp.Files {
+				if _, ok := ld.Files[rel]; !ok {
+					return nil, fmt.Errorf("%s: surface %q import %s/%s selects file %q without a SHA-256 entry in dependencies[%q].files", m.Lockfile, sID, imp.Dependency, imp.Surface, rel, imp.Dependency)
+				}
+			}
+		}
+	}
 	for depID := range lock.Dependencies {
 		if _, ok := m.Dependencies[depID]; !ok {
 			return nil, fmt.Errorf("%s: unknown dependency %q not declared in %s", m.Lockfile, depID, m.PackagePath)

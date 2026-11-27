@@ -155,12 +155,18 @@ type Return struct {
 	Description string         `json:"description,omitempty"`
 }
 
+type GenericParam struct {
+	Name    string          `json:"name"`
+	Extends *luals.TypeExpr `json:"extends,omitempty"`
+}
+
 type CallForm struct {
 	Case        string             `json:"case"`
 	Method      bool               `json:"method"`
 	Receiver    string             `json:"receiver,omitempty"`
 	Async       bool               `json:"async,omitempty"`
 	Deprecated  bool               `json:"deprecated,omitempty"`
+	Generics    []GenericParam     `json:"generics,omitempty"`
 	Params      []Param            `json:"params"`
 	Returns     []Return           `json:"returns"`
 	Description string             `json:"description,omitempty"`
@@ -249,6 +255,7 @@ type TypeDef struct {
 	Profiles    []string           `json:"profiles"`
 	Source      SourceLoc          `json:"source"`
 	Description string             `json:"description,omitempty"`
+	Generics    []GenericParam     `json:"generics,omitempty"`
 	Extends     []luals.TypeExpr   `json:"extends,omitempty"`
 	Members     string             `json:"members,omitempty"`
 	Target      *luals.TypeExpr    `json:"target,omitempty"`
@@ -268,6 +275,52 @@ type SurfaceBundle struct {
 	AllProfileIDs   []string
 	Full            *Contract
 	ByProfile       map[string]*Contract
+}
+
+// IsOptionalType reports whether the top-level TypeExpr itself accepts nil
+// (a Kind=="optional" wrapper or a union with Optional==true). Nested optional
+// nodes inside a function's parameters or returns do not make the function
+// itself optional.
+func IsOptionalType(t luals.TypeExpr) bool {
+	return t.Kind == "optional" || (t.Kind == "union" && t.Optional)
+}
+
+// StripTopOptional removes only top-level optionality from t. Use this when an
+// enclosing parameter or field name already carries `?` so nested optionality
+// (such as a callback's nullable return `fun(): boolean?`) is preserved intact.
+func StripTopOptional(t luals.TypeExpr) luals.TypeExpr {
+	for t.Kind == "optional" {
+		if t.Inner == nil {
+			return luals.TypeExpr{Kind: "name", Name: "any"}
+		}
+		t = *t.Inner
+	}
+	if t.Kind == "union" && t.Optional {
+		t.Optional = false
+	}
+	return t
+}
+
+// FormatOptionalType renders t, attaching top-level optionality when optional
+// is true without double-wrapping an already-optional top-level TypeExpr and
+// without inspecting string suffixes.
+func FormatOptionalType(t luals.TypeExpr, optional bool) string {
+	if !optional {
+		return FormatType(t)
+	}
+	if IsOptionalType(t) {
+		return FormatType(t)
+	}
+	return formatAsOptional(t)
+}
+
+func formatAsOptional(t luals.TypeExpr) string {
+	base := StripTopOptional(t)
+	rendered := FormatType(base)
+	if base.Kind == "union" || base.Kind == "function" {
+		return "(" + rendered + ")?"
+	}
+	return rendered + "?"
 }
 
 // FormatType renders a structured TypeExpr AST deterministically in LuaCATS syntax.
@@ -296,7 +349,7 @@ func FormatType(t luals.TypeExpr) string {
 			return "any[]"
 		}
 		inner := FormatType(*t.Element)
-		if t.Element.Kind == "union" || t.Element.Kind == "function" {
+		if t.Element.Kind == "union" || t.Element.Kind == "function" || t.Element.Kind == "optional" {
 			return "(" + inner + ")[]"
 		}
 		return inner + "[]"
@@ -320,16 +373,22 @@ func FormatType(t luals.TypeExpr) string {
 		}
 		parts := make([]string, len(t.Fields))
 		for i, f := range t.Fields {
+			ft := f.Type
 			opt := ""
 			if f.Optional {
 				opt = "?"
+				ft = StripTopOptional(ft)
+			}
+			rendered := FormatType(ft)
+			if ft.Kind == "function" && len(ft.Returns) > 0 && i < len(t.Fields)-1 {
+				rendered = "(" + rendered + ")"
 			}
 			if f.Name != "" {
-				parts[i] = fmt.Sprintf("%s%s: %s", f.Name, opt, FormatType(f.Type))
+				parts[i] = fmt.Sprintf("%s%s: %s", f.Name, opt, rendered)
 			} else if f.IndexType != nil {
-				parts[i] = fmt.Sprintf("[%s]%s: %s", FormatType(*f.IndexType), opt, FormatType(f.Type))
+				parts[i] = fmt.Sprintf("[%s]%s: %s", FormatType(*f.IndexType), opt, rendered)
 			} else {
-				parts[i] = FormatType(f.Type)
+				parts[i] = FormatOptionalType(f.Type, f.Optional)
 			}
 		}
 		return "{ " + strings.Join(parts, ", ") + " }"
@@ -338,7 +397,15 @@ func FormatType(t luals.TypeExpr) string {
 		if t.Async {
 			sb.WriteString("async ")
 		}
-		sb.WriteString("fun(")
+		sb.WriteString("fun")
+		if len(t.Generics) > 0 {
+			gnames := make([]string, len(t.Generics))
+			for i, g := range t.Generics {
+				gnames[i] = g.Name
+			}
+			sb.WriteString("<" + strings.Join(gnames, ", ") + ">")
+		}
+		sb.WriteString("(")
 		for i, a := range t.FuncArgs {
 			if i > 0 {
 				sb.WriteString(", ")
@@ -349,18 +416,25 @@ func FormatType(t luals.TypeExpr) string {
 					sb.WriteString(": ")
 					sb.WriteString(FormatType(a.Type))
 				}
-			} else {
-				if a.Name != "" {
-					sb.WriteString(a.Name)
-					if a.Optional {
-						sb.WriteString("?")
-					}
-					sb.WriteString(": ")
-				}
-				sb.WriteString(FormatType(a.Type))
-				if a.Name == "" && a.Optional {
+			} else if a.Name != "" {
+				argType := a.Type
+				sb.WriteString(a.Name)
+				if a.Optional {
 					sb.WriteString("?")
+					argType = StripTopOptional(argType)
 				}
+				rendered := FormatType(argType)
+				if argType.Kind == "function" && len(argType.Returns) > 0 && i < len(t.FuncArgs)-1 {
+					rendered = "(" + rendered + ")"
+				}
+				sb.WriteString(": ")
+				sb.WriteString(rendered)
+			} else {
+				rendered := FormatOptionalType(a.Type, a.Optional)
+				if !a.Optional && !IsOptionalType(a.Type) && a.Type.Kind == "function" && len(a.Type.Returns) > 0 && i < len(t.FuncArgs)-1 {
+					rendered = "(" + rendered + ")"
+				}
+				sb.WriteString(rendered)
 			}
 		}
 		sb.WriteString(")")
@@ -373,10 +447,16 @@ func FormatType(t luals.TypeExpr) string {
 				if r.Vararg {
 					sb.WriteString("...")
 				}
-				sb.WriteString(FormatType(r.Type))
-				if r.Optional {
-					sb.WriteString("?")
+				rt := FormatOptionalType(r.Type, r.Optional)
+				if i < len(t.Returns)-1 && !r.Optional && !IsOptionalType(r.Type) && r.Type.Kind == "function" && len(r.Type.Returns) > 0 {
+					rt = "(" + rt + ")"
+				} else if i == len(t.Returns)-1 && (r.Optional || IsOptionalType(r.Type)) {
+					base := StripTopOptional(r.Type)
+					if base.Kind == "function" || base.Kind == "union" {
+						rt = "(" + rt + ")"
+					}
 				}
+				sb.WriteString(rt)
 			}
 		}
 		return sb.String()
@@ -384,15 +464,15 @@ func FormatType(t luals.TypeExpr) string {
 		if t.Inner == nil {
 			return "any?"
 		}
-		inner := FormatType(*t.Inner)
-		if t.Inner.Kind == "union" || t.Inner.Kind == "function" {
-			return "(" + inner + ")?"
-		}
-		return inner + "?"
+		return formatAsOptional(*t.Inner)
 	case "union":
 		parts := make([]string, len(t.Types))
 		for i, u := range t.Types {
-			parts[i] = FormatType(u)
+			p := FormatType(u)
+			if u.Kind == "function" && len(u.Returns) > 0 {
+				p = "(" + p + ")"
+			}
+			parts[i] = p
 		}
 		joined := strings.Join(parts, " | ")
 		if t.Optional {
