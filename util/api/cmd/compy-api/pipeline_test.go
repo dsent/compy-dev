@@ -1469,8 +1469,6 @@ func TestRebuildRemovesStaleArtifactsPreservesHandwritten(t *testing.T) {
       exports = { { kind = "module", name = "easy", moduleFile = "api/easy.d.lua" } },
       profiles = {
         ["default"] = { runner = "r", setupFixture = "f", features = {}, luaVersion = "LuaJIT" },
-        ["extended"] = { runner = "r", setupFixture = "f", features = { "ext" }, luaVersion = "LuaJIT" },
-        ["ephemeral"] = { runner = "r", setupFixture = "f", features = { "eph" }, luaVersion = "LuaJIT" },
       },
     },
   },
@@ -1503,23 +1501,18 @@ return easy
 		"default/library/easy.d.lua",
 		"default/library/lib-easy.d.lua",
 		"default/library/.luarc.json",
-		"extended/contract.json",
-		"extended/library/easy.d.lua",
-		"ephemeral/contract.json",
-		"ephemeral/library/easy.d.lua",
 	} {
 		if _, err := os.Stat(filepath.Join(outDir, rel)); err != nil {
 			t.Fatalf("v1 missing expected output %s: %v", rel, err)
 		}
 	}
 
-	// Place handwritten files in library/, --out root, and an obsolete profile dir.
+	// Place handwritten files in library/ and --out root.
 	handwrittenFiles := map[string]string{
 		"default/library/handwritten.d.lua": "---@meta\n-- user-written helper stub\nuserGlobal = 1\n",
 		"default/library/notes.txt":         "keep me in library\n",
 		"user-notes.txt":                    "keep me at dist root\n",
 		"other-dir/keep.lua":                "return true\n",
-		"extended/keep-me.txt":              "keep me inside removed profile dir\n",
 	}
 	for rel, content := range handwrittenFiles {
 		p := filepath.Join(outDir, rel)
@@ -1538,7 +1531,7 @@ return easy
 		t.Fatalf("failed rebuild deleted existing easy.d.lua: %v", err)
 	}
 
-	// Build v2: rename module easy -> easy_new and remove profiles extended & ephemeral.
+	// Build v2: rename module easy -> easy_new.
 	pkgV2 := `return {
   format = "compy-api/v1",
   name = "rebuild-test",
@@ -1576,23 +1569,12 @@ return easy_new
 		t.Fatalf("build v2 failed: %v", err)
 	}
 
-	// New module stub exists; stale module stub and obsolete profile outputs are removed.
+	// New module stub exists; stale module stub is removed.
 	if _, err := os.Stat(filepath.Join(outDir, "default/library/easy_new.d.lua")); err != nil {
 		t.Fatalf("v2 missing easy_new.d.lua: %v", err)
 	}
-	for _, gone := range []string{
-		"default/library/easy.d.lua",
-		"extended/contract.json",
-		"extended/library/easy.d.lua",
-		"extended/library/lib-easy.d.lua",
-		"extended/library/.luarc.json",
-		"ephemeral/contract.json",
-		"ephemeral/library/easy.d.lua",
-		"ephemeral", // completely empty obsolete profile dir pruned
-	} {
-		if _, err := os.Stat(filepath.Join(outDir, gone)); !os.IsNotExist(err) {
-			t.Errorf("stale output %s should have been removed after v2 rebuild (err=%v)", gone, err)
-		}
+	if _, err := os.Stat(filepath.Join(outDir, "default/library/easy.d.lua")); !os.IsNotExist(err) {
+		t.Errorf("stale default/library/easy.d.lua should have been removed after v2 rebuild (err=%v)", err)
 	}
 
 	// Every handwritten file MUST survive untouched.
@@ -1605,6 +1587,141 @@ return easy_new
 		if string(got) != want {
 			t.Errorf("handwritten file %s contents changed: got %q, want %q", rel, string(got), want)
 		}
+	}
+
+	// Replacing generated .luarc.json with a customized normal LuaLS config and
+	// rebuilding with --no-library must preserve the customized .luarc.json.
+	customLuarc := "{\n  \"runtime.version\": \"LuaJIT\",\n  \"workspace.library\": [],\n  \"diagnostics.globals\": [\"customGlobal\"]\n}\n"
+	luarcPath := filepath.Join(outDir, "default/library/.luarc.json")
+	if err := os.WriteFile(luarcPath, []byte(customLuarc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runBuild([]string{"--package", filepath.Join(apiDir, "package.lua"), "--mode", "draft", "--no-library", "--out", outDir, "--reference", refPath}); err != nil {
+		t.Fatalf("build --no-library failed: %v", err)
+	}
+	gotLuarc, err := os.ReadFile(luarcPath)
+	if err != nil {
+		t.Fatalf("customized .luarc.json was deleted by --no-library rebuild: %v", err)
+	}
+	if string(gotLuarc) != customLuarc {
+		t.Fatalf("customized .luarc.json changed on --no-library rebuild: got %q, want %q", string(gotLuarc), customLuarc)
+	}
+}
+
+func TestSurfaceAndModuleSameNamePreservesNamedTypes(t *testing.T) {
+	dir := t.TempDir()
+	apiDir := filepath.Join(dir, "api")
+	_ = os.MkdirAll(apiDir, 0o755)
+	pkg := `return {
+  format = "compy-api/v1",
+  name = "same-name-test",
+  dependencies = {},
+  surfaces = {
+    ["example"] = {
+      files = { "api/example.d.lua" },
+      imports = {},
+      exports = { { kind = "module", name = "example", moduleFile = "api/example.d.lua" } },
+      profiles = {
+        ["default"] = { runner = "r", setupFixture = "f", features = {}, luaVersion = "LuaJIT" },
+      },
+    },
+  },
+}
+`
+	stub := `---@meta example
+
+---Module configuration options.
+---@class Settings
+---@field enabled boolean Enable feature.
+
+-- api: {"kind": "namespace"}
+---Example module sharing its name with its surface.
+local example = {}
+
+-- api: {"checks": ["example.configure"]}
+---Apply settings and return the active settings table.
+---@param cfg Settings Configuration table.
+---@return Settings active Active configuration.
+function example.configure(cfg) end
+
+return example
+`
+	pkgPath := filepath.Join(apiDir, "package.lua")
+	_ = os.WriteFile(pkgPath, []byte(pkg), 0o644)
+	_ = os.WriteFile(filepath.Join(apiDir, "example.d.lua"), []byte(stub), 0o644)
+
+	_, bundles, err := extractPackage(pkgPath, "draft", "lua-language-server", "")
+	if err != nil {
+		t.Fatalf("extract same-name package failed: %v", err)
+	}
+	libDir := filepath.Join(t.TempDir(), "library")
+	if err := render.WriteEditorLibrary(libDir, bundles[0].ByProfile["default"]); err != nil {
+		t.Fatalf("WriteEditorLibrary failed: %v", err)
+	}
+	assertDirectLibraryCheckClean(t, libDir)
+
+	modStub, err := os.ReadFile(filepath.Join(libDir, "example.d.lua"))
+	if err != nil {
+		t.Fatalf("expected module stub example.d.lua: %v", err)
+	}
+	if !strings.Contains(string(modStub), "return _M") {
+		t.Fatalf("example.d.lua should be the requireable module stub:\n%s", string(modStub))
+	}
+	surfStub, err := os.ReadFile(filepath.Join(libDir, "example-surface.d.lua"))
+	if err != nil {
+		t.Fatalf("expected distinct surface stub example-surface.d.lua: %v", err)
+	}
+	if !strings.Contains(string(surfStub), "---@class (exact) Settings") {
+		t.Fatalf("named class Settings lost from surface stub:\n%s", string(surfStub))
+	}
+
+	wsDir := t.TempDir()
+	writeConsumerLuarc(t, libDir, wsDir, libDir, map[string]string{
+		"undefined-doc-name":   "Warning",
+		"param-type-mismatch":  "Warning",
+		"assign-type-mismatch": "Warning",
+		"inject-field":         "Warning",
+	})
+	checkLua := strings.Join([]string{
+		`local example = require("example")`,   // 0: valid require
+		`---@type Settings`,                    // 1: valid named class
+		`local cfg = { enabled = true }`,       // 2: valid Settings
+		`local active = example.configure(cfg)`, // 3: valid module call
+		`local _ = active.enabled`,             // 4: valid Settings return field
+		`cfg.enabled = "wrong"`,                // 5: INVALID assign-type-mismatch (Settings.enabled is boolean)
+		`cfg.unknown = 1`,                      // 6: INVALID inject-field (Settings is exact)
+		`example.configure("wrong")`,           // 7: INVALID param-type-mismatch (module function typed with Settings)
+	}, "\n") + "\n"
+	_ = os.WriteFile(filepath.Join(wsDir, "check.lua"), []byte(checkLua), 0o644)
+
+	res, err := luals.RunCheck("lua-language-server", wsDir)
+	if err != nil {
+		t.Fatalf("luals --check failed: %v", err)
+	}
+	foundBadField, foundInject, foundBadParam := false, false, false
+	for uri, diags := range res.Diagnostics {
+		if strings.HasSuffix(uri, ".d.lua") && len(diags) > 0 {
+			t.Errorf("library stub %s reported diagnostics: %+v", uri, diags)
+		}
+		if !strings.HasSuffix(uri, "check.lua") {
+			continue
+		}
+		for _, d := range diags {
+			switch {
+			case d.Range.Start.Line == 5 && d.Code == "assign-type-mismatch":
+				foundBadField = true
+			case d.Range.Start.Line == 6 && d.Code == "inject-field":
+				foundInject = true
+			case d.Range.Start.Line == 7 && d.Code == "param-type-mismatch":
+				foundBadParam = true
+			default:
+				t.Errorf("unexpected diagnostic on same-name surface/module check: %+v", d)
+			}
+		}
+	}
+	if !foundBadField || !foundInject || !foundBadParam {
+		t.Fatalf("missing expected diagnostics (badField=%v inject=%v badParam=%v); got: %+v",
+			foundBadField, foundInject, foundBadParam, res.Diagnostics)
 	}
 }
 

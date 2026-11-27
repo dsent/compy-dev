@@ -86,7 +86,7 @@ For walkthroughs of the input widget and event dispatch chain, see the [input wi
     },
     ["microbit-lua"] = {
       repository = "https://github.com/nagydani/microbit-lua",
-      revision = "5cb9d1d912fee1f7c07fdba0ea3908dc87235bd9",
+      revision = "a3b8d79e9c7ece7a51f34aa99b2a17025ccf97b4",
       surfaces = {
         "board.prompt",
         "board.tpbot",

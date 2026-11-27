@@ -64,8 +64,34 @@ func WriteEditorLibraryFiles(outDir string, c *contract.Contract) ([]string, err
 		return nil, err
 	}
 
+	// Group runtime entries by global vs module root up front so module names
+	// and filenames are known before emitting the surface/named-types stub.
+	var globalEntries []contract.Entry
+	moduleEntries := make(map[string][]contract.Entry)
+	for _, e := range c.Entries {
+		if e.ExportRoot.Kind == "module" {
+			moduleEntries[e.ExportRoot.Name] = append(moduleEntries[e.ExportRoot.Name], e)
+		} else {
+			globalEntries = append(globalEntries, e)
+		}
+	}
+
+	modNames := make([]string, 0, len(moduleEntries))
+	modFiles := make(map[string]bool, len(moduleEntries))
+	modNameSet := make(map[string]bool, len(moduleEntries))
+	for mn := range moduleEntries {
+		modNames = append(modNames, mn)
+		modFiles[mn+".d.lua"] = true
+		modNameSet[mn] = true
+	}
+	sort.Strings(modNames)
+
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("---@meta %s\n", c.Surface))
+	if modNameSet[c.Surface] {
+		sb.WriteString("---@meta\n")
+	} else {
+		sb.WriteString(fmt.Sprintf("---@meta %s\n", c.Surface))
+	}
 	sb.WriteString(fmt.Sprintf("%slibrary for %s (%s).\n\n", GeneratedLibraryHeaderPrefix, c.Surface, c.Profile.ID))
 
 	// Emit named types first.
@@ -143,17 +169,6 @@ func WriteEditorLibraryFiles(outDir string, c *contract.Contract) ([]string, err
 		}
 	}
 
-	// Emit runtime entries grouped by global vs module root.
-	var globalEntries []contract.Entry
-	moduleEntries := make(map[string][]contract.Entry)
-	for _, e := range c.Entries {
-		if e.ExportRoot.Kind == "module" {
-			moduleEntries[e.ExportRoot.Name] = append(moduleEntries[e.ExportRoot.Name], e)
-		} else {
-			globalEntries = append(globalEntries, e)
-		}
-	}
-
 	// Emit namespaces before their children.
 	sortEntriesForStubs(globalEntries)
 	for _, e := range globalEntries {
@@ -161,7 +176,18 @@ func WriteEditorLibraryFiles(outDir string, c *contract.Contract) ([]string, err
 	}
 
 	written := make(map[string]bool)
-	stubBase := contract.MakeAnchor(c.Surface) + ".d.lua"
+
+	// Keep module filenames intact for LuaLS `require(...)` resolution; if the
+	// surface anchor matches any module basename, choose a distinct filename for
+	// the surface/named-types stub so named types are never overwritten.
+	baseStem := contract.MakeAnchor(c.Surface)
+	stubBase := baseStem + ".d.lua"
+	if modFiles[stubBase] {
+		stubBase = baseStem + "-surface.d.lua"
+		for n := 2; modFiles[stubBase]; n++ {
+			stubBase = fmt.Sprintf("%s-surface-%d.d.lua", baseStem, n)
+		}
+	}
 	stubPath := filepath.Join(outDir, stubBase)
 	if err := os.WriteFile(stubPath, []byte(sb.String()), 0o644); err != nil {
 		return nil, err
@@ -169,11 +195,6 @@ func WriteEditorLibraryFiles(outDir string, c *contract.Contract) ([]string, err
 	written[stubBase] = true
 
 	// Emit module stubs as `<moduleName>.d.lua` with `---@meta <moduleName>` and `return M`.
-	modNames := make([]string, 0, len(moduleEntries))
-	for mn := range moduleEntries {
-		modNames = append(modNames, mn)
-	}
-	sort.Strings(modNames)
 	for _, mn := range modNames {
 		entries := moduleEntries[mn]
 		sortEntriesForStubs(entries)

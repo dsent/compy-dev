@@ -76,8 +76,10 @@
 
 ---Project-owned widget configuration accepted by both `compy.input.configure`
 ---and `compy.input.show`.
----All keys are optional and persist across shows until replaced or unset with
----`false`. Passing an unknown key or a lifecycle callback key raises an error.
+---All keys are optional and persist across shows until changed. Boolean flags
+---take the value you supply, including `false`. Other fields describe how to
+---unset them or restore defaults. Passing an unknown key or a lifecycle
+---callback key raises an error.
 ---@class InputConfigureConfig
 ---@field prompt? string|false Label shown in the widget status line (`""` for empty; `false` restores the default).
 -- api.field: {"default": 14, "checks": ["input.maxrows"]}
@@ -226,8 +228,10 @@
 ---return keeps the input open. Otherwise, the widget applies `clearoncancel`
 ---and `hideoncancel`, then calls `aftercancel(text)`.
 ---
----Pass `false` for any project-owned key in `show`, `configure`, or
----`compy.input.callbacks` to unset it or restore its default.
+---In `show` and `configure`, explicit booleans set the lifecycle flags:
+---`clearonsubmit = false` keeps submitted text. Pass `false` to unset a
+---callback, highlighter or validator; `prompt` and `maxrows` describe their
+---own default-restoring behavior.
 compy.input = {}
 
 -- api: {"kind": "field", "members": "closed", "checks": ["input.callbacks.surface"]}
@@ -286,7 +290,8 @@ function compy.input.hide() end
 ---`config` is optional (omitting it behaves like `{}`). Accepts `prompt`,
 ---`maxrows`, `highlighter`, `validator`, `textsubmitted`, `limitreached`, and
 ---the four lifecycle flags (`clearonsubmit`, `hideonsubmit`, `clearoncancel`,
----`hideoncancel`). Pass `false` to unset a setting or restore its default.
+---`hideoncancel`). Explicit booleans set those flags; `false` turns a flag
+---off. Other fields describe their own unset or default-restoring behavior.
 ---
 ---```lua
 ---compy.input.configure({

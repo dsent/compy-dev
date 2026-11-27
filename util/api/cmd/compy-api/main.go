@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 
 	"compy-ide/util/api/internal/contract"
@@ -15,17 +14,6 @@ import (
 	"compy-ide/util/api/internal/luapkg"
 	"compy-ide/util/api/internal/render"
 )
-
-const (
-	outputManifestFormat = "compy-api-outputs/v1"
-	outputManifestName   = ".compy-api-manifest.json"
-)
-
-type outputManifest struct {
-	Format  string   `json:"format"`
-	Package string   `json:"package"`
-	Files   []string `json:"files"`
-}
 
 func main() {
 	if len(os.Args) < 2 {
@@ -223,18 +211,8 @@ func runBuild(args []string) error {
 		return nil
 	}
 
-	// Write per-profile contract.json and editor library, tracking every file
-	// written under distBase so obsolete tool-owned outputs from prior runs can
-	// be removed safely after generation succeeds.
+	// Write per-profile contract.json and editor library.
 	multiSurface := len(bundles) > 1
-	currentFiles := make(map[string]bool)
-	recordOutFile := func(absPath string) {
-		rel, err := filepath.Rel(distBase, absPath)
-		if err != nil {
-			return
-		}
-		currentFiles[filepath.ToSlash(rel)] = true
-	}
 	for _, b := range bundles {
 		for _, pid := range b.AllProfileIDs {
 			profDir := filepath.Join(distBase, pid)
@@ -253,15 +231,9 @@ func runBuild(args []string) error {
 			if err := os.WriteFile(contractPath, append(data, '\n'), 0o644); err != nil {
 				return err
 			}
-			recordOutFile(contractPath)
 			if !*noLib {
-				libDir := filepath.Join(profDir, "library")
-				libFiles, err := render.WriteEditorLibraryFiles(libDir, c)
-				if err != nil {
+				if err := render.WriteEditorLibrary(filepath.Join(profDir, "library"), c); err != nil {
 					return err
-				}
-				for _, name := range libFiles {
-					recordOutFile(filepath.Join(libDir, name))
 				}
 			}
 		}
@@ -274,135 +246,10 @@ func runBuild(args []string) error {
 		return err
 	}
 
-	if err := reconcileOutputManifest(distBase, manifest.Name, currentFiles); err != nil {
-		return err
-	}
-
 	fmt.Printf("Rendered reference: %s\n", refPath)
 	fmt.Printf("Contracts written under: %s\n", distBase)
 	printSummary(manifest, bundles)
 	return nil
-}
-
-// reconcileOutputManifest removes stale compy-api-owned files recorded from an
-// earlier build of the same package into distBase, prunes now-empty parent
-// directories under distBase (never deleting non-empty directories or unrelated
-// user files), and records the new ownership manifest.
-func reconcileOutputManifest(distBase, pkgName string, currentFiles map[string]bool) error {
-	manifestPath := filepath.Join(distBase, outputManifestName)
-	absBase, err := filepath.Abs(distBase)
-	if err != nil {
-		return err
-	}
-
-	if prevBytes, err := os.ReadFile(manifestPath); err == nil {
-		var prev outputManifest
-		if json.Unmarshal(prevBytes, &prev) == nil && prev.Format == outputManifestFormat && prev.Package == pkgName {
-			for _, rel := range prev.Files {
-				if currentFiles[rel] {
-					continue
-				}
-				target, ok := safeJoinUnder(absBase, rel)
-				if !ok {
-					continue
-				}
-				if !isOwnedOutputFile(target, rel, pkgName) {
-					continue
-				}
-				if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
-					return err
-				}
-				pruneEmptyParents(filepath.Dir(target), absBase)
-			}
-		}
-	}
-
-	files := make([]string, 0, len(currentFiles))
-	for rel := range currentFiles {
-		files = append(files, rel)
-	}
-	sort.Strings(files)
-	next := outputManifest{
-		Format:  outputManifestFormat,
-		Package: pkgName,
-		Files:   files,
-	}
-	data, err := json.MarshalIndent(next, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(distBase, 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(manifestPath, append(data, '\n'), 0o644)
-}
-
-func safeJoinUnder(absBase, relSlash string) (string, bool) {
-	if relSlash == "" || strings.HasPrefix(relSlash, "/") {
-		return "", false
-	}
-	clean := filepath.Clean(filepath.FromSlash(relSlash))
-	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) || filepath.IsAbs(clean) {
-		return "", false
-	}
-	full := filepath.Join(absBase, clean)
-	relCheck, err := filepath.Rel(absBase, full)
-	if err != nil || relCheck == "." || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
-		return "", false
-	}
-	return full, true
-}
-
-func isOwnedOutputFile(absPath, relSlash, pkgName string) bool {
-	info, err := os.Lstat(absPath)
-	if err != nil || !info.Mode().IsRegular() {
-		return false
-	}
-	base := filepath.Base(absPath)
-	switch {
-	case strings.HasSuffix(base, ".d.lua"):
-		return render.IsGeneratedLibraryStub(absPath)
-	case base == "contract.json":
-		raw, err := os.ReadFile(absPath)
-		if err != nil {
-			return false
-		}
-		var doc struct {
-			Format  string `json:"format"`
-			Package struct {
-				Name string `json:"name"`
-			} `json:"package"`
-		}
-		return json.Unmarshal(raw, &doc) == nil && doc.Format == contract.ContractFormat && doc.Package.Name == pkgName
-	case base == ".luarc.json":
-		if !strings.HasSuffix(filepath.ToSlash(filepath.Dir(relSlash)), "/library") && filepath.ToSlash(filepath.Dir(relSlash)) != "library" {
-			return false
-		}
-		raw, err := os.ReadFile(absPath)
-		if err != nil {
-			return false
-		}
-		var obj map[string]any
-		if json.Unmarshal(raw, &obj) != nil {
-			return false
-		}
-		_, hasVer := obj["runtime.version"]
-		_, hasLib := obj["workspace.library"]
-		return hasVer && hasLib
-	default:
-		return false
-	}
-}
-
-func pruneEmptyParents(dir, stopAt string) {
-	cur := filepath.Clean(dir)
-	stop := filepath.Clean(stopAt)
-	for cur != stop && strings.HasPrefix(cur, stop+string(filepath.Separator)) {
-		if err := os.Remove(cur); err != nil {
-			return
-		}
-		cur = filepath.Dir(cur)
-	}
 }
 
 func printSummary(m *luapkg.Manifest, bundles []*contract.SurfaceBundle) {

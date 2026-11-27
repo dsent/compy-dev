@@ -59,9 +59,11 @@ wrapper, pass absolute paths or export `COMPY_API_CALLER_PWD="$(pwd)"` and
    aliases inherit every call form, preserving generics and explicit alias
    `---@type` annotations, and configuring selective `runtime.builtin` disables
    on runtime-base surfaces that declare their Lua runtime imports). Rebuilding
-   into the same output directory removes stale `compy-api`-generated stubs and
-   obsolete profile outputs after a successful build while preserving
-   handwritten files. Generated Markdown includes narrow
+   into the same output directory removes stale `compy-api`-generated `.d.lua`
+   stubs inside active `library/` directories after a successful build while
+   preserving handwritten files; there is no automatic whole-profile cleanup, so
+   removed profiles require a fresh output directory or manual removal of old
+   generated profile directories. Generated Markdown includes narrow
    `markdownlint-configure-file` directives only for `MD013` (allowing wide
    code blocks, tables, and headings while keeping 80-column prose wrapping),
    `MD024` (`siblings_only`), and `MD033` (allowing `<a>` anchors only).
@@ -164,6 +166,13 @@ and detached metadata comments fail extraction.
     "diagnostics.severity": { "undefined-field": "Warning" }
   }
   ```
+
+  Editor stubs cannot infer global namespace fields that `require(...)`
+  installs at runtime. Use the returned module value (for example,
+  `local c = require("microbit.compass"); c.heading()`), which LuaLS checks
+  cleanly, rather than calling `require("microbit.compass")` and then
+  `microbit.compass.heading()`, which the firmware supports at runtime but
+  current editor stubs warn about.
 
   Because LuaLS toggles built-ins at module granularity and full upstream
   library trees remain unexpanded, sub-module omissions (such as `dofile` and
