@@ -1,0 +1,101 @@
+---@meta
+
+-- api: {"checks": ["board.robot-words.move.basic", "board.robot-words.move.stops-on-error"], "failures": [{"id": "invalid-seconds", "condition": "`seconds` is not a number or is outside `0..3600` (including `nan`).", "channel": "raises", "message": "move needs how many seconds to drive, from 0 to 3600, such as move(50, 50, 1).", "checks": ["board.robot-words.move.bad-seconds"]}, {"id": "robot-no-answer", "condition": "No TPBot answers on I2C.", "channel": "raises", "message": "The robot does not answer. Check that it is switched on, or switch it off and on again.", "checks": ["board.robot-words.move.no-robot"]}, {"id": "speed-out-of-range", "condition": "`left` or `right` is `nan`, `inf`, or truncates outside `-255..255`.", "channel": "raises", "message": "out of range", "checks": ["board.robot-words.move.bad-speed"]}]}
+---Drive both wheels at `left` and `right` power for `seconds` seconds, then
+---stop both wheels.
+---Runs on the BBC micro:bit V2 board after uploading `tpbot.lua` or
+---`tpbot-radio.lua` from the `microbit` project (`upload("tpbot.lua")` or
+---`upload("tpbot-radio.lua")`). Works on both TPBot Classic and TPBot Edu by
+---probing `tpbot.info()` on each call (if a switched-off TPBot Edu holds the
+---I2C bus, probing takes about 5 seconds before raising).
+---
+---Sleeps for `math.floor(seconds * 1000)` milliseconds, then sends `(0, 0)`
+---to stop both wheels. Attempts the stop write even if starting the motors or
+---sleeping raises. Ctrl+C does not cancel a move in progress (on a USB prompt
+---`microbit.sleep` does not dispatch serial events, so Ctrl+C runs after
+---`move` returns; under `listen()`, local USB Ctrl+C is read on the next loop
+---iteration, and radio Ctrl+C can be lost while the robot is busy). A hardware
+---reset (such as Ctrl+M on a USB-attached board) restarts the board mid-wait
+---and bypasses cleanup.
+---
+---```lua
+---move(50, 50, 1)
+---move(-40, 40, 0.5)
+---```
+---@param left integer Left wheel power (`-255` to `255`, `-100` to `100` recommended; negative drives backward).
+---@param right integer Right wheel power (`-255` to `255`, `-100` to `100` recommended; negative drives backward).
+---@param seconds number Drive duration in seconds (`0` to `3600`).
+function move(left, right, seconds) end
+
+-- api: {"checks": ["board.robot-words.light"], "failures": [{"id": "robot-no-answer", "condition": "No TPBot answers on I2C.", "channel": "raises", "message": "The robot does not answer. Check that it is switched on, or switch it off and on again.", "checks": ["board.robot-words.light.no-robot"]}, {"id": "out-of-range", "condition": "`r`, `g`, or `b` is `nan`, `inf`, or truncates outside `0..255`.", "channel": "raises", "message": "out of range", "checks": ["board.robot-words.light.bad-range"]}]}
+---Set the robot's front RGB headlights to `(r, g, b)`.
+---Runs on the micro:bit V2 board after uploading `tpbot.lua` or
+---`tpbot-radio.lua`. Works on both TPBot Classic and TPBot Edu, probing
+---`tpbot.info()` on each call. Each channel truncates toward zero into
+---`0..255`; pass `0, 0, 0` to turn the headlights off.
+---
+---```lua
+---light(0, 255, 0)
+---light(0, 0, 0)
+---```
+---@param r integer Red intensity (`0` to `255`).
+---@param g integer Green intensity (`0` to `255`).
+---@param b integer Blue intensity (`0` to `255`).
+function light(r, g, b) end
+
+-- api: {"checks": ["board.robot-words.distance"]}
+---Measure the distance to the nearest obstacle in front of the robot using
+---the ultrasonic sonar (`P16` trigger, `P15` echo).
+---Runs on the micro:bit V2 board after uploading `tpbot.lua` or
+---`tpbot-radio.lua`. Works identically on TPBot Classic and TPBot Edu without
+---I2C traffic. Returns the distance in millimeters, or `nil` when no obstacle
+---answers within about 4 meters (`25000` microseconds echo timeout).
+---
+---```lua
+---local mm = distance()
+---if mm and mm < 150 then light(255, 0, 0) end
+---```
+---@return number? mm Distance to the nearest obstacle in millimeters, or `nil` on timeout.
+function distance() end
+
+-- api: {"checks": ["board.robot-words.turn.edu", "board.robot-words.turn.short-arc", "board.robot-words.turn.tiny-noop"], "failures": [{"id": "robot-no-answer", "condition": "No TPBot answers on I2C.", "channel": "raises", "message": "The robot does not answer. Check that it is switched on, or switch it off and on again.", "checks": ["board.robot-words.turn.no-robot"]}, {"id": "classic-not-supported", "condition": "The connected robot is a TPBot Classic rather than a TPBot Edu.", "channel": "raises", "message": "turn needs a TPBot Edu, which measures its moves; this robot drives with move.", "checks": ["board.robot-words.turn.classic-refused"]}]}
+---Spin a TPBot Edu in place by `hours` clock-face hours (`30` degrees per
+---hour), taking the shorter way round, and wait until the turn finishes.
+---Runs on the micro:bit V2 board after uploading `tpbot.lua` or
+---`tpbot-radio.lua`. Positive values in `(0, 6]` turn clockwise (right), so
+---`turn(3)` turns 90 degrees right (`-90` degrees on `tpbot2.turn`); negative
+---values or values in `(6, 12)` turn counterclockwise (left).
+---
+---Wraps `hours` modulo `12` into `(-6, 6]` and returns immediately without
+---probing the robot if the resulting turn is smaller than `5` degrees. During
+---the turn, lights the headlights green `(0, 255, 0)`, polls `tpbot2.busy()`
+---every `20` ms, and turns the headlights off `(0, 0, 0)` when done. On error,
+---attempts to stop the wheels and turn the headlights off before re-raising.
+---Ctrl+C does not cancel a turn in progress; a hardware reset bypasses cleanup.
+---
+---```lua
+---turn(3)  -- 90 degrees right
+---turn(-3) -- 90 degrees left
+---```
+---@param hours number Clock-face hours to turn (`30` degrees each; wrapped modulo `12` to the shorter arc).
+function turn(hours) end
+
+-- api: {"checks": ["board.robot-words.go.edu", "board.robot-words.go.backward", "board.robot-words.go.tiny-noop"], "failures": [{"id": "robot-no-answer", "condition": "No TPBot answers on I2C.", "channel": "raises", "message": "The robot does not answer. Check that it is switched on, or switch it off and on again.", "checks": ["board.robot-words.go.no-robot"]}, {"id": "classic-not-supported", "condition": "The connected robot is a TPBot Classic rather than a TPBot Edu.", "channel": "raises", "message": "go needs a TPBot Edu, which measures its moves; this robot drives with move.", "checks": ["board.robot-words.go.classic-refused"]}, {"id": "distance-out-of-range", "condition": "`math.abs(145 * steps) >= 65536`, `nan`, or `inf`.", "channel": "raises", "message": "out of range", "checks": ["board.robot-words.go.out-of-range"]}]}
+---Drive a TPBot Edu straight by `steps` steps of `14.5 cm` (`145 mm` each;
+---negative drives backward) and wait until the move finishes.
+---Runs on the micro:bit V2 board after uploading `tpbot.lua` or
+---`tpbot-radio.lua`.
+---
+---Returns immediately without probing the robot if `math.abs(145 * steps) < 10`
+---(less than `1 cm`). Otherwise lights the headlights green `(0, 255, 0)`,
+---runs `tpbot2.runDistance(145 * steps)`, polls `tpbot2.busy()` every `20` ms,
+---and turns the headlights off `(0, 0, 0)` when done. On error, attempts to
+---stop the wheels and turn the headlights off before re-raising. Ctrl+C does
+---not cancel a move in progress; a hardware reset bypasses cleanup.
+---
+---```lua
+---go(2)  -- 29 cm forward
+---go(-1) -- 14.5 cm backward
+---```
+---@param steps number Number of `14.5 cm` (`145 mm`) steps to drive (negative drives backward).
+function go(steps) end

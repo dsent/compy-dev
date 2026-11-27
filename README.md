@@ -3,6 +3,9 @@
 A console-based Lua-programmable computer for children based on
 the [LÖVE2D][löve2d] framework.
 
+Look up console commands, project functions and callbacks in the
+[draft IDE API reference](doc/api.md).
+
 ## Principles
 
 - Command-line based UI
