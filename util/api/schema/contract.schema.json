@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dsent/compy-ide/util/api/schema/contract.schema.json",
+  "title": "Compy API Normalized Contract (compy-api-contract/v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "package",
+    "surface",
+    "profile",
+    "provenance",
+    "verification",
+    "exports",
+    "imports",
+    "entries",
+    "types"
+  ],
+  "properties": {
+    "format": { "const": "compy-api-contract/v1" },
+    "package": {
+      "type": "object",
+      "required": ["name", "format"],
+      "properties": {
+        "name": { "type": "string" },
+        "format": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" }
+      }
+    },
+    "surface": { "type": "string" },
+    "profile": {
+      "type": "object",
+      "required": ["id", "runner", "setupFixture", "features", "luaVersion", "required"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "runner": { "type": "string" },
+        "setupFixture": { "type": "string" },
+        "features": { "type": "array", "items": { "type": "string" } },
+        "luaVersion": { "type": "string" },
+        "required": { "type": "boolean" }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["lualsVersion", "extractorFormat", "packageSha256", "exporterSha256", "sourceFiles", "dependencies"],
+      "properties": {
+        "lualsVersion": { "type": "string" },
+        "extractorFormat": { "type": "string" },
+        "packageSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "exporterSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "lockfileSha256": { "type": "string" },
+        "sourceFiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "sha256"],
+            "properties": {
+              "path": { "type": "string" },
+              "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+            }
+          }
+        },
+        "dependencies": { "type": "array" }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "required": ["mode", "status", "runtimeConformance", "registries", "gaps"],
+      "properties": {
+        "mode": { "enum": ["draft", "strict"] },
+        "status": { "enum": ["unverified", "contract-valid"] },
+        "runtimeConformance": { "enum": ["not-run"] },
+        "registries": {
+          "type": "object",
+          "required": ["fixtures", "scenarios"],
+          "properties": {
+            "fixtures": { "enum": ["missing", "present"] },
+            "scenarios": { "enum": ["missing", "present"] }
+          }
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "message"],
+            "properties": {
+              "kind": { "type": "string" },
+              "entryId": { "type": "string" },
+              "ref": { "type": "string" },
+              "message": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "exports": { "type": "array" },
+    "imports": { "type": "array" },
+    "entries": { "type": "array" },
+    "types": { "type": "array" }
+  }
+}

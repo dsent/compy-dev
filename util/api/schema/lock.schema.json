@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dsent/compy-ide/util/api/schema/lock.schema.json",
+  "title": "Compy API Dependency Lock (compy-api-lock/v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "tools", "dependencies"],
+  "properties": {
+    "format": { "const": "compy-api-lock/v1" },
+    "tools": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["luals", "extractor"],
+      "properties": {
+        "luals": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version"],
+          "properties": {
+            "version": { "type": "string", "minLength": 1 },
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          }
+        },
+        "extractor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["format"],
+          "properties": {
+            "format": { "const": "compy-api/v1" },
+            "exporterSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          }
+        }
+      }
+    },
+    "dependencies": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["repository", "revision"],
+        "properties": {
+          "repository": { "type": "string", "minLength": 1 },
+          "revision": { "type": "string", "minLength": 1 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "files": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+return {
+  ["input.clearonsubmit"] = function() end,
+  ["input.compasshint"] = function() end,
+  ["widget.set-text"] = function() end,
+  ["screen.get-mode"] = function() end,
+  ["screen.show"] = function() end,
+  ["screen.show.invalid"] = function() end,
+  ["screen.read-file"] = function() end,
+  ["screen.read-file.quiet"] = function() end,
+  ["console.log"] = function() end,
+  ["project.query"] = function() end,
+  ["project.switch"] = function() end,
+  ["project.switch.invalid"] = function() end,
+  ["serial.line"] = function() end,
+  ["compass.heading"] = function() end,
+  ["easy.circle"] = function() end,
+  ["easy.circle.default-radius"] = function() end,
+}

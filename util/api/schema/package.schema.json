@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dsent/compy-ide/util/api/schema/package.schema.json",
+  "title": "Compy API Package Manifest (compy-api/v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "name", "dependencies", "surfaces"],
+  "properties": {
+    "format": { "const": "compy-api/v1" },
+    "name": { "type": "string", "minLength": 1 },
+    "title": { "type": "string", "minLength": 1 },
+    "description": { "type": "string" },
+    "reference": { "type": "string", "minLength": 1 },
+    "lockfile": { "type": "string", "minLength": 1 },
+    "registries": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fixtures": { "type": "string", "minLength": 1 },
+        "scenarios": { "type": "string", "minLength": 1 }
+      }
+    },
+    "dependencies": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["repository", "revision", "surfaces"],
+        "properties": {
+          "repository": { "type": "string", "minLength": 1 },
+          "revision": { "type": "string", "minLength": 1 },
+          "surfaces": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "referenceUrl": { "type": "string", "minLength": 1 },
+          "kind": { "enum": ["upstream", "package"] }
+        }
+      }
+    },
+    "surfaces": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["files", "imports", "exports", "profiles"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" },
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "imports": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["dependency", "surface"],
+              "properties": {
+                "dependency": { "type": "string", "minLength": 1 },
+                "surface": { "type": "string", "minLength": 1 },
+                "globals": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "modules": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "files": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "referenceUrl": { "type": "string", "minLength": 1 },
+                "notes": { "type": "string" }
+              }
+            }
+          },
+          "exports": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "name"],
+              "properties": {
+                "kind": { "enum": ["global", "module"] },
+                "name": { "type": "string", "minLength": 1 },
+                "moduleFile": { "type": "string", "minLength": 1 },
+                "preload": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
+          "profiles": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["runner", "setupFixture", "features"],
+              "properties": {
+                "title": { "type": "string", "minLength": 1 },
+                "description": { "type": "string" },
+                "runner": { "type": "string", "minLength": 1 },
+                "setupFixture": { "type": "string", "minLength": 1 },
+                "features": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "luaVersion": { "enum": ["LuaJIT", "Lua 5.1", "Lua 5.4"] },
+                "required": { "type": "boolean" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

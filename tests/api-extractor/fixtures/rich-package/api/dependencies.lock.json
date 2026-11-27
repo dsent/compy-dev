@@ -1,0 +1,28 @@
+{
+  "format": "compy-api-lock/v1",
+  "tools": {
+    "luals": {
+      "version": "3.19.2"
+    },
+    "extractor": {
+      "format": "compy-api/v1",
+      "exporterSha256": "dd65512226bf2d09b89e98b6a2a4a21e0da31dd127ee4fbc52e49a5688f3a6a7"
+    }
+  },
+  "dependencies": {
+    "lua-5.1": {
+      "repository": "https://www.lua.org/manual/5.1/",
+      "revision": "5.1.5",
+      "files": {
+        "api/upstream/lua51.d.lua": "b000bf10307da2eb4055082344a74b1584ccbebcc74731e137a7591dedfab103"
+      }
+    },
+    "love-11.5": {
+      "repository": "https://love2d.org/wiki/Main_Page",
+      "revision": "11.5",
+      "files": {
+        "api/upstream/love.d.lua": "27c96220572d8ca05b7a8038039d01faa80ff6d11df7f16a8fbccc61240a6799"
+      }
+    }
+  }
+}

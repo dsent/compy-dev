@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dsent/compy-ide/util/api/schema/metadata.schema.json",
+  "title": "Compy API Comment Metadata Schema (compy-api/v1)",
+  "$defs": {
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "condition", "channel", "checks"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "condition": { "type": "string", "minLength": 1 },
+        "channel": { "enum": ["raises", "returns", "callback", "device"] },
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "code": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 }
+      }
+    },
+    "entryMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "namespace",
+            "function",
+            "method",
+            "callback",
+            "field",
+            "constant",
+            "enum",
+            "collection"
+          ]
+        },
+        "profiles": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "default": {},
+        "initial": {},
+        "case": { "type": "string", "minLength": 1 },
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "failures": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/failure" }
+        },
+        "members": { "enum": ["closed", "indexed"] },
+        "fixture": { "type": "string", "minLength": 1 },
+        "replaces": { "type": "string", "minLength": 1 }
+      }
+    },
+    "fieldMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "namespace",
+            "function",
+            "method",
+            "callback",
+            "field",
+            "constant",
+            "enum",
+            "collection"
+          ]
+        },
+        "profiles": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "default": {},
+        "initial": {},
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "failures": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/failure" }
+        },
+        "members": { "enum": ["closed", "indexed"] },
+        "fixture": { "type": "string", "minLength": 1 }
+      }
+    },
+    "paramMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default": {},
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/entryMetadata" },
+    { "$ref": "#/$defs/fieldMetadata" },
+    { "$ref": "#/$defs/paramMetadata" }
+  ]
+}

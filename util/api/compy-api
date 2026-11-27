@@ -1,0 +1,5 @@
+#!/usr/bin/env sh
+set -eu
+CALLER_PWD="$(pwd)"
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+exec env GOWORK=off COMPY_API_CALLER_PWD="$CALLER_PWD" go -C "$SCRIPT_DIR" run ./cmd/compy-api "$@"

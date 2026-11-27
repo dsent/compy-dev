@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dsent/compy-ide/util/api/schema/results.schema.json",
+  "title": "Compy API Runtime Comparison Results (compy-api-results/v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "surface",
+    "profile",
+    "contractSha256",
+    "buildIdentity",
+    "status",
+    "summary",
+    "differences",
+    "scenarios",
+    "coverageGaps"
+  ],
+  "properties": {
+    "format": { "const": "compy-api-results/v1" },
+    "surface": { "type": "string" },
+    "profile": { "type": "string" },
+    "contractSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "buildIdentity": {
+      "type": "object",
+      "required": ["runner", "buildId"],
+      "properties": {
+        "runner": { "type": "string" },
+        "buildId": { "type": "string" },
+        "firmwareVersion": { "type": "string" },
+        "debug": { "type": "boolean" }
+      }
+    },
+    "status": { "enum": ["passed", "failed", "incomplete"] },
+    "summary": {
+      "type": "object",
+      "required": [
+        "missingMembers",
+        "extraMembers",
+        "kindMismatches",
+        "constantMismatches",
+        "aliasMismatches",
+        "unresolvedImports",
+        "scenariosPassed",
+        "scenariosFailed",
+        "scenariosUntested",
+        "coverageGaps"
+      ],
+      "properties": {
+        "missingMembers": { "type": "integer", "minimum": 0 },
+        "extraMembers": { "type": "integer", "minimum": 0 },
+        "kindMismatches": { "type": "integer", "minimum": 0 },
+        "constantMismatches": { "type": "integer", "minimum": 0 },
+        "aliasMismatches": { "type": "integer", "minimum": 0 },
+        "unresolvedImports": { "type": "integer", "minimum": 0 },
+        "scenariosPassed": { "type": "integer", "minimum": 0 },
+        "scenariosFailed": { "type": "integer", "minimum": 0 },
+        "scenariosUntested": { "type": "integer", "minimum": 0 },
+        "coverageGaps": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "differences": { "type": "array" },
+    "scenarios": { "type": "array" },
+    "coverageGaps": { "type": "array" }
+  }
+}
