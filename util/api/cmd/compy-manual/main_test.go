@@ -212,24 +212,42 @@ func TestPinAndDraftEnforcement(t *testing.T) {
 	sources := map[string]string{"easy": tmp}
 
 	// Wrong HEAD rejected even with --allow-local-drafts.
-	_, err := LoadChapters(m, sources, true, func(string, string) (string, bool, error) {
-		return otherCommit, false, nil
+	_, err := LoadChapters(m, sources, true, func(string, string) (gitFileInfo, error) {
+		return gitFileInfo{
+			Head:           otherCommit,
+			InCommit:       true,
+			Mode:           "100644",
+			ObjectType:     "blob",
+			CommittedBytes: []byte(refContent),
+		}, nil
 	})
 	if err == nil || !strings.Contains(err.Error(), "revision mismatch") {
 		t.Fatalf("expected revision mismatch error, got: %v", err)
 	}
 
-	// Dirty reference rejected in strict mode.
-	_, err = LoadChapters(m, sources, false, func(string, string) (string, bool, error) {
-		return commit, true, nil
+	// Working bytes differing from committed blob rejected in strict mode.
+	_, err = LoadChapters(m, sources, false, func(string, string) (gitFileInfo, error) {
+		return gitFileInfo{
+			Head:           commit,
+			InCommit:       true,
+			Mode:           "100644",
+			ObjectType:     "blob",
+			CommittedBytes: []byte("# Easy\n\nOlder committed content.\n"),
+		}, nil
 	})
-	if err == nil || !strings.Contains(err.Error(), "uncommitted or untracked") {
-		t.Fatalf("expected dirty rejection in strict mode, got: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "working-tree bytes differ") {
+		t.Fatalf("expected committed-vs-working mismatch error in strict mode, got: %v", err)
 	}
 
-	// Dirty reference allowed in explicit --allow-local-drafts mode, labeled Local draft.
-	loaded, err := LoadChapters(m, sources, true, func(string, string) (string, bool, error) {
-		return commit, true, nil
+	// Differing bytes allowed in explicit --allow-local-drafts mode, labeled Local draft.
+	loaded, err := LoadChapters(m, sources, true, func(string, string) (gitFileInfo, error) {
+		return gitFileInfo{
+			Head:           commit,
+			InCommit:       true,
+			Mode:           "100644",
+			ObjectType:     "blob",
+			CommittedBytes: []byte("# Easy\n\nOlder committed content.\n"),
+		}, nil
 	})
 	if err != nil {
 		t.Fatalf("expected dirty chapter allowed in draft mode, got: %v", err)
@@ -246,8 +264,14 @@ func TestPinAndDraftEnforcement(t *testing.T) {
 	mBadSHA := *m
 	mBadSHA.Chapters = []ChapterSpec{m.Chapters[0]}
 	mBadSHA.Chapters[0].SHA256 = strings.Repeat("0", 64)
-	_, err = LoadChapters(&mBadSHA, sources, true, func(string, string) (string, bool, error) {
-		return commit, false, nil
+	_, err = LoadChapters(&mBadSHA, sources, true, func(string, string) (gitFileInfo, error) {
+		return gitFileInfo{
+			Head:           commit,
+			InCommit:       true,
+			Mode:           "100644",
+			ObjectType:     "blob",
+			CommittedBytes: []byte(refContent),
+		}, nil
 	})
 	if err == nil || !strings.Contains(err.Error(), "SHA-256 mismatch") {
 		t.Fatalf("expected SHA-256 mismatch error, got: %v", err)
@@ -257,12 +281,233 @@ func TestPinAndDraftEnforcement(t *testing.T) {
 	mDraft := *m
 	mDraft.Chapters = []ChapterSpec{m.Chapters[0]}
 	mDraft.Chapters[0].Status = "draft-local"
-	_, err = LoadChapters(&mDraft, sources, false, func(string, string) (string, bool, error) {
-		return commit, false, nil
+	_, err = LoadChapters(&mDraft, sources, false, func(string, string) (gitFileInfo, error) {
+		return gitFileInfo{
+			Head:           commit,
+			InCommit:       true,
+			Mode:           "100644",
+			ObjectType:     "blob",
+			CommittedBytes: []byte(refContent),
+		}, nil
 	})
 	if err == nil || !strings.Contains(err.Error(), "draft-local") {
 		t.Fatalf("expected draft-local rejection in strict mode, got: %v", err)
 	}
+}
+
+func TestPinnedChapterGitBlobVerification(t *testing.T) {
+	initTempRepo := func(t *testing.T) (string, func(args ...string) string) {
+		t.Helper()
+		repoDir := filepath.Join(t.TempDir(), "chapter-repo")
+		if err := os.MkdirAll(repoDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		gitRun := func(args ...string) string {
+			t.Helper()
+			cmdArgs := append([]string{"-C", repoDir}, args...)
+			out, err := execCommand("git", cmdArgs...)
+			if err != nil {
+				t.Fatalf("git %v failed: %v (%s)", args, err, out)
+			}
+			return strings.TrimSpace(out)
+		}
+		gitRun("init", "-q")
+		gitRun("config", "user.email", "test@example.com")
+		gitRun("config", "user.name", "Test")
+		return repoDir, gitRun
+	}
+
+	writeManifest := func(t *testing.T, dir, refPath, head, content, status string) string {
+		t.Helper()
+		manifestPath := filepath.Join(dir, "api/manual.json")
+		mObj := ManualManifest{
+			Format: manualFormat,
+			Title:  "Compy API Reference",
+			Output: "api.md",
+			Intro:  []string{"Intro."},
+			Chapters: []ChapterSpec{
+				{
+					ID:            "easy",
+					Title:         "Easy",
+					Repository:    "https://github.com/dsent/compy.easy",
+					Branch:        "main",
+					Commit:        head,
+					ReferencePath: refPath,
+					SHA256:        shaHex(content),
+					Status:        status,
+				},
+			},
+		}
+		rawM, err := json.MarshalIndent(mObj, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, manifestPath, string(rawM)+"\n")
+		return manifestPath
+	}
+
+	t.Run("tracked committed regular blob passes strict pinned mode", func(t *testing.T) {
+		repoDir, gitRun := initTempRepo(t)
+		body := "# Easy\n\n## Loading\n\nCall `require(\"game\")`.\n"
+		writeTestFile(t, filepath.Join(repoDir, "docs/api.md"), body)
+		gitRun("add", "docs/api.md")
+		gitRun("commit", "-q", "-m", "Commit chapter")
+		head := gitRun("rev-parse", "HEAD")
+
+		prodDir := t.TempDir()
+		manifestPath := writeManifest(t, prodDir, "docs/api.md", head, body, "pinned")
+
+		var stdout, stderr bytes.Buffer
+		if err := runCLI([]string{"validate", "--manifest", manifestPath, "--source", "easy=" + repoDir}, &stdout, &stderr); err != nil {
+			t.Fatalf("strict validate failed on valid committed blob: %v", err)
+		}
+		if err := runCLI([]string{"build", "--manifest", manifestPath, "--source", "easy=" + repoDir}, &stdout, &stderr); err != nil {
+			t.Fatalf("strict build failed on valid committed blob: %v", err)
+		}
+		rawOut, err := os.ReadFile(filepath.Join(prodDir, "api.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		outStr := string(rawOut)
+		if !strings.Contains(outStr, "| Pinned |") || strings.Contains(outStr, "Local draft") {
+			t.Fatalf("expected Pinned provenance for committed chapter, got:\n%s", outStr)
+		}
+	})
+
+	t.Run("git-ignored untracked file with matching hash rejected in strict mode and labeled draft in draft mode", func(t *testing.T) {
+		repoDir, gitRun := initTempRepo(t)
+		writeTestFile(t, filepath.Join(repoDir, ".gitignore"), "docs/ignored.md\n")
+		gitRun("add", ".gitignore")
+		gitRun("commit", "-q", "-m", "Add gitignore")
+		head := gitRun("rev-parse", "HEAD")
+
+		ignoredBody := "# Easy\n\n## Loading\n\nIgnored untracked draft.\n"
+		writeTestFile(t, filepath.Join(repoDir, "docs/ignored.md"), ignoredBody)
+
+		// Confirm git status omits the ignored path (the blind spot fixed here).
+		if st := gitRun("status", "--porcelain", "--", "docs/ignored.md"); st != "" {
+			t.Fatalf("expected git status to omit ignored file, got %q", st)
+		}
+
+		prodDir := t.TempDir()
+		manifestPath := writeManifest(t, prodDir, "docs/ignored.md", head, ignoredBody, "pinned")
+
+		var stdout, stderr bytes.Buffer
+		err := runCLI([]string{"validate", "--manifest", manifestPath, "--source", "easy=" + repoDir}, &stdout, &stderr)
+		if err == nil || !strings.Contains(err.Error(), "not committed") {
+			t.Fatalf("expected strict validate to reject git-ignored untracked file, got: %v", err)
+		}
+
+		if err := runCLI([]string{"build", "--manifest", manifestPath, "--source", "easy=" + repoDir, "--allow-local-drafts"}, &stdout, &stderr); err != nil {
+			t.Fatalf("expected --allow-local-drafts build to succeed for ignored file, got: %v", err)
+		}
+		rawOut, err := os.ReadFile(filepath.Join(prodDir, "api.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		outStr := string(rawOut)
+		if !strings.Contains(outStr, "Local draft on `"+head[:12]+"`") || strings.Contains(outStr, "| Pinned |") {
+			t.Fatalf("ignored local file must be labeled Local draft, never Pinned:\n%s", outStr)
+		}
+	})
+
+	t.Run("working edit hidden by assume-unchanged rejected in strict mode and labeled draft in draft mode", func(t *testing.T) {
+		repoDir, gitRun := initTempRepo(t)
+		committedBody := "# Easy\n\n## Loading\n\nCommitted text.\n"
+		writeTestFile(t, filepath.Join(repoDir, "docs/api.md"), committedBody)
+		gitRun("add", "docs/api.md")
+		gitRun("commit", "-q", "-m", "Commit chapter")
+		head := gitRun("rev-parse", "HEAD")
+
+		gitRun("update-index", "--assume-unchanged", "docs/api.md")
+		editedBody := "# Easy\n\n## Loading\n\nModified local text hidden from git status.\n"
+		writeTestFile(t, filepath.Join(repoDir, "docs/api.md"), editedBody)
+
+		// Confirm git status reports clean despite working-tree change.
+		if st := gitRun("status", "--porcelain", "--", "docs/api.md"); st != "" {
+			t.Fatalf("expected assume-unchanged to hide change from git status, got %q", st)
+		}
+
+		prodDir := t.TempDir()
+		manifestPath := writeManifest(t, prodDir, "docs/api.md", head, editedBody, "pinned")
+
+		var stdout, stderr bytes.Buffer
+		err := runCLI([]string{"validate", "--manifest", manifestPath, "--source", "easy=" + repoDir}, &stdout, &stderr)
+		if err == nil || !strings.Contains(err.Error(), "working-tree bytes differ") {
+			t.Fatalf("expected strict validate to reject assume-unchanged edit, got: %v", err)
+		}
+
+		if err := runCLI([]string{"build", "--manifest", manifestPath, "--source", "easy=" + repoDir, "--allow-local-drafts"}, &stdout, &stderr); err != nil {
+			t.Fatalf("expected --allow-local-drafts build to succeed, got: %v", err)
+		}
+		rawOut, err := os.ReadFile(filepath.Join(prodDir, "api.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		outStr := string(rawOut)
+		if !strings.Contains(outStr, "Local draft on `"+head[:12]+"`") || strings.Contains(outStr, "| Pinned |") {
+			t.Fatalf("assume-unchanged edited file must be labeled Local draft, never Pinned:\n%s", outStr)
+		}
+	})
+
+	t.Run("committed symlink (mode 120000) rejected as pinned chapter", func(t *testing.T) {
+		repoDir, gitRun := initTempRepo(t)
+		targetBody := "# Easy\n\n## Loading\n\nTarget file content.\n"
+		writeTestFile(t, filepath.Join(repoDir, "docs/real.md"), targetBody)
+		if err := os.Symlink("real.md", filepath.Join(repoDir, "docs/link.md")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		gitRun("add", "docs/real.md", "docs/link.md")
+		gitRun("commit", "-q", "-m", "Commit symlink chapter")
+		head := gitRun("rev-parse", "HEAD")
+
+		prodDir := t.TempDir()
+		manifestPath := writeManifest(t, prodDir, "docs/link.md", head, targetBody, "pinned")
+
+		var stdout, stderr bytes.Buffer
+		err := runCLI([]string{"validate", "--manifest", manifestPath, "--source", "easy=" + repoDir}, &stdout, &stderr)
+		if err == nil || !strings.Contains(err.Error(), "120000") {
+			t.Fatalf("expected strict validate to reject committed symlink (mode 120000), got: %v", err)
+		}
+
+		if err := runCLI([]string{"build", "--manifest", manifestPath, "--source", "easy=" + repoDir, "--allow-local-drafts"}, &stdout, &stderr); err != nil {
+			t.Fatalf("expected --allow-local-drafts build to succeed for symlink, got: %v", err)
+		}
+		rawOut, err := os.ReadFile(filepath.Join(prodDir, "api.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(rawOut), "| Pinned |") || !strings.Contains(string(rawOut), "Local draft on `"+head[:12]+"`") {
+			t.Fatalf("symlink chapter must never be labeled Pinned:\n%s", string(rawOut))
+		}
+	})
+
+	t.Run("working-tree symlink replacing committed regular file rejected in strict mode", func(t *testing.T) {
+		repoDir, gitRun := initTempRepo(t)
+		body := "# Easy\n\n## Loading\n\nRegular committed file.\n"
+		writeTestFile(t, filepath.Join(repoDir, "docs/api.md"), body)
+		gitRun("add", "docs/api.md")
+		gitRun("commit", "-q", "-m", "Commit regular chapter")
+		head := gitRun("rev-parse", "HEAD")
+
+		externalCopy := filepath.Join(t.TempDir(), "external.md")
+		writeTestFile(t, externalCopy, body)
+		if err := os.Remove(filepath.Join(repoDir, "docs/api.md")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(externalCopy, filepath.Join(repoDir, "docs/api.md")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+
+		prodDir := t.TempDir()
+		manifestPath := writeManifest(t, prodDir, "docs/api.md", head, body, "pinned")
+
+		var stdout, stderr bytes.Buffer
+		err := runCLI([]string{"validate", "--manifest", manifestPath, "--source", "easy=" + repoDir}, &stdout, &stderr)
+		if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Fatalf("expected strict validate to reject working-tree symlink, got: %v", err)
+		}
+	})
 }
 
 func TestDriftCheckAndManifestValidation(t *testing.T) {

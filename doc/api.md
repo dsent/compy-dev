@@ -43,9 +43,9 @@ command differs between a Compy, the desktop IDE, and the web demo.
 For walkthroughs of the input widget and event dispatch chain, see the
 [input widget guide](input_api.md). The `board.microbit.robot` section documents
 the five classroom robot words (`move`, `light`, `distance`, `turn`, `go`) that
-run on a BBC micro:bit V2 board after you upload
-`src/examples/microbit/tpbot.lua` or `src/examples/microbit/tpbot-radio.lua`
-from the `microbit` project; for the underlying board firmware APIs, see the
+run on a BBC micro:bit V2 board after you upload `tpbot.lua` or
+`tpbot-radio.lua` from the `microbit` project; for the underlying board firmware
+APIs, see the
 [micro:bit Lua firmware repository](https://github.com/nagydani/microbit-lua).
 
 > Target API reference generated from LuaCATS definitions ahead of runtime
@@ -80,13 +80,13 @@ Signature blocks use `function name(arg?: Type) -> ReturnType` notation, where
 
 ## micro:bit Robot Classroom Words (On-Board Scripts) (`board.microbit.robot`)
 
-Open the `microbit` project and upload `src/examples/microbit/tpbot.lua` with
-`upload("tpbot.lua")` (USB prompt) or `src/examples/microbit/tpbot-radio.lua`
-with `upload("tpbot-radio.lua")` (starts in `listen()` at boot for radio control
-via `connect("<board-name>")`). Both scripts run on the BBC micro:bit V2 board
-(Lua 5.1 firmware) rather than inside the Compy IDE, and define the same five
-global words (`move`, `light`, `distance`, `turn`, `go`) over the board prompt
-and pre-required `tpbot` and `tpbot2` modules.
+Open the `microbit` project and upload `tpbot.lua` with `upload("tpbot.lua")`
+(USB prompt) or `tpbot-radio.lua` with `upload("tpbot-radio.lua")` (starts in
+`listen()` at boot for radio control via `connect("<board-name>")`). Both
+scripts run on the BBC micro:bit V2 board (Lua 5.1 firmware) rather than inside
+the Compy IDE, and define the same five global words (`move`, `light`,
+`distance`, `turn`, `go`) over the board prompt and pre-required `tpbot` and
+`tpbot2` modules.
 
 Available via global environment (`_G`).
 
@@ -193,7 +193,7 @@ go needs a TPBot Edu, which measures its moves; this robot drives with move.
 #### `light`
 
 ```text
-function light(r: integer, g: integer, b: integer)
+function light(r: number, g: number, b: number)
 ```
 
 Set the robot's front RGB headlights to `(r, g, b)`. Runs on the micro:bit V2
@@ -210,9 +210,9 @@ Parameters:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `r` | `integer` | — | Red intensity (`0` to `255`). |
-| `g` | `integer` | — | Green intensity (`0` to `255`). |
-| `b` | `integer` | — | Blue intensity (`0` to `255`). |
+| `r` | `number` | — | Red intensity (`0` to `255`). |
+| `g` | `number` | — | Green intensity (`0` to `255`). |
+| `b` | `number` | — | Blue intensity (`0` to `255`). |
 
 Failures:
 
@@ -232,7 +232,7 @@ The robot does not answer. Check that it is switched on, or switch it off and on
 #### `move`
 
 ```text
-function move(left: integer, right: integer, seconds: number)
+function move(left: number, right: number, seconds: number)
 ```
 
 Drive both wheels at `left` and `right` power for `seconds` seconds, then stop
@@ -260,8 +260,8 @@ Parameters:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `left` | `integer` | — | Left wheel power (`-255` to `255`, `-100` to `100` recommended; negative drives backward). |
-| `right` | `integer` | — | Right wheel power (`-255` to `255`, `-100` to `100` recommended; negative drives backward). |
+| `left` | `number` | — | Left wheel power (`-255` to `255`, `-100` to `100` recommended; negative drives backward). |
+| `right` | `number` | — | Right wheel power (`-255` to `255`, `-100` to `100` recommended; negative drives backward). |
 | `seconds` | `number` | — | Drive duration in seconds (`0` to `3600`). |
 
 Failures:
@@ -2481,7 +2481,7 @@ Parameters:
 Project input widget and three-tier event dispatch surface. The `compy.input`
 container and its sub-table references (`callbacks`, `hooks`, `shortcuts`, `fn`)
 are read-only; assigning directly to `compy.input` raises an error. For
-walkthrough examples, see `doc/input_api.md`.
+walkthrough examples, see the [input widget guide](input_api.md).
 
 Event dispatch order for every channel in `InputEventName`:
 
@@ -7813,7 +7813,7 @@ Parameters:
 Project input widget and three-tier event dispatch surface. The `compy.input`
 container and its sub-table references (`callbacks`, `hooks`, `shortcuts`, `fn`)
 are read-only; assigning directly to `compy.input` raises an error. For
-walkthrough examples, see `doc/input_api.md`.
+walkthrough examples, see the [input widget guide](input_api.md).
 
 Event dispatch order for every channel in `InputEventName`:
 

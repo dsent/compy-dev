@@ -1,28 +1,72 @@
 package render
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"compy-ide/util/api/internal/contract"
+	"compy-ide/util/api/internal/luals"
 )
+
+// GeneratedLibraryHeaderPrefix identifies LuaCATS `.d.lua` stub files written by
+// compy-api so stale generated stubs can be removed on rebuild without touching
+// handwritten user files.
+const GeneratedLibraryHeaderPrefix = "-- Generated profile-filtered LuaCATS "
+
+// IsGeneratedLibraryStub reports whether path is a regular `.d.lua` file
+// carrying the compy-api generated library stub header.
+func IsGeneratedLibraryStub(path string) bool {
+	if !strings.HasSuffix(path, ".d.lua") {
+		return false
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	buf := make([]byte, 512)
+	n, _ := io.ReadFull(f, buf)
+	head := bytes.ReplaceAll(buf[:n], []byte("\r\n"), []byte("\n"))
+	for _, line := range bytes.Split(head, []byte("\n")) {
+		if bytes.HasPrefix(line, []byte(GeneratedLibraryHeaderPrefix)) {
+			return true
+		}
+	}
+	return false
+}
 
 // WriteEditorLibrary generates profile-filtered LuaCATS `.d.lua` stubs and a
 // `.luarc.json` file under outDir (`dist/api/<profile>/library/`) directly from
 // the normalized profile contract so unavailable entries, fields, and overloads
-// are excluded cleanly.
+// are excluded cleanly. After all new files are written, any stale `.d.lua`
+// files in outDir carrying the compy-api generated header are removed while
+// handwritten files are preserved.
 func WriteEditorLibrary(outDir string, c *contract.Contract) error {
+	_, err := WriteEditorLibraryFiles(outDir, c)
+	return err
+}
+
+// WriteEditorLibraryFiles writes the editor library into outDir, cleans stale
+// compy-api generated `.d.lua` stubs in outDir after successful generation, and
+// returns the sorted basenames of files written in outDir.
+func WriteEditorLibraryFiles(outDir string, c *contract.Contract) ([]string, error) {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		return err
+		return nil, err
 	}
 
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("---@meta %s\n", c.Surface))
-	sb.WriteString(fmt.Sprintf("-- Generated profile-filtered LuaCATS library for %s (%s).\n\n", c.Surface, c.Profile.ID))
+	sb.WriteString(fmt.Sprintf("%slibrary for %s (%s).\n\n", GeneratedLibraryHeaderPrefix, c.Surface, c.Profile.ID))
 
 	// Emit named types first.
 	for _, td := range c.Types {
@@ -91,9 +135,7 @@ func WriteEditorLibrary(outDir string, c *contract.Contract) error {
 			if len(td.Methods) > 0 {
 				sb.WriteString(fmt.Sprintf("local %s = {}\n\n", td.Name))
 				for _, mth := range td.Methods {
-					for _, cf := range mth.CallForms {
-						writeCallFormStub(&sb, td.Name+":"+mth.Name, cf)
-					}
+					writeCallFormsStub(&sb, td.Name+":"+mth.Name, mth.CallForms)
 				}
 			} else {
 				sb.WriteString("\n")
@@ -118,10 +160,13 @@ func WriteEditorLibrary(outDir string, c *contract.Contract) error {
 		writeEntryStub(&sb, e, e.Path)
 	}
 
-	stubPath := filepath.Join(outDir, contract.MakeAnchor(c.Surface)+".d.lua")
+	written := make(map[string]bool)
+	stubBase := contract.MakeAnchor(c.Surface) + ".d.lua"
+	stubPath := filepath.Join(outDir, stubBase)
 	if err := os.WriteFile(stubPath, []byte(sb.String()), 0o644); err != nil {
-		return err
+		return nil, err
 	}
+	written[stubBase] = true
 
 	// Emit module stubs as `<moduleName>.d.lua` with `---@meta <moduleName>` and `return M`.
 	modNames := make([]string, 0, len(moduleEntries))
@@ -133,7 +178,8 @@ func WriteEditorLibrary(outDir string, c *contract.Contract) error {
 		entries := moduleEntries[mn]
 		sortEntriesForStubs(entries)
 		var msb strings.Builder
-		msb.WriteString(fmt.Sprintf("---@meta %s\n\n", mn))
+		msb.WriteString(fmt.Sprintf("---@meta %s\n", mn))
+		msb.WriteString(fmt.Sprintf("%smodule stub for %s (%s).\n\n", GeneratedLibraryHeaderPrefix, c.Surface, c.Profile.ID))
 		msb.WriteString("local _M = {}\n\n")
 		for _, e := range entries {
 			if e.Path == mn {
@@ -141,13 +187,18 @@ func WriteEditorLibrary(outDir string, c *contract.Contract) error {
 			}
 			subPath := strings.TrimPrefix(e.Path, mn)
 			target := "_M" + subPath
+			if e.AliasOf == mn || strings.HasPrefix(e.AliasOf, mn+".") {
+				e.AliasOf = "_M" + strings.TrimPrefix(e.AliasOf, mn)
+			}
 			writeEntryStub(&msb, e, target)
 		}
 		msb.WriteString("return _M\n")
-		mPath := filepath.Join(outDir, mn+".d.lua")
+		mBase := mn + ".d.lua"
+		mPath := filepath.Join(outDir, mBase)
 		if err := os.WriteFile(mPath, []byte(msb.String()), 0o644); err != nil {
-			return err
+			return nil, err
 		}
+		written[mBase] = true
 	}
 
 	// Emit profile-specific LuaLS settings `.luarc.json`.
@@ -180,11 +231,11 @@ func WriteEditorLibrary(outDir string, c *contract.Contract) error {
 	sort.Strings(importedGlobals)
 
 	luarc := map[string]any{
-		"runtime.version":          c.Profile.LuaVersion,
-		"workspace.library":        []string{},
+		"runtime.version":           c.Profile.LuaVersion,
+		"workspace.library":         []string{},
 		"workspace.checkThirdParty": false,
-		"diagnostics.disable":      []string{"duplicate-set-field"},
-		"diagnostics.globals":      importedGlobals,
+		"diagnostics.disable":       []string{"duplicate-set-field"},
+		"diagnostics.globals":       importedGlobals,
 		"diagnostics.severity": map[string]string{
 			"undefined-field": "Warning",
 		},
@@ -194,9 +245,49 @@ func WriteEditorLibrary(outDir string, c *contract.Contract) error {
 	}
 	luarcBytes, err := json.MarshalIndent(luarc, "", "  ")
 	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(outDir, ".luarc.json"), append(luarcBytes, '\n'), 0o644); err != nil {
+		return nil, err
+	}
+	written[".luarc.json"] = true
+
+	// Remove stale tool-generated `.d.lua` stubs from previous runs after all
+	// current files have been written successfully. Handwritten files are never
+	// touched.
+	if err := cleanupStaleLibraryStubs(outDir, written); err != nil {
+		return nil, err
+	}
+
+	names := make([]string, 0, len(written))
+	for name := range written {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+func cleanupStaleLibraryStubs(outDir string, written map[string]bool) error {
+	entries, err := os.ReadDir(outDir)
+	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(outDir, ".luarc.json"), append(luarcBytes, '\n'), 0o644)
+	for _, ent := range entries {
+		if ent.IsDir() {
+			continue
+		}
+		name := ent.Name()
+		if written[name] || !strings.HasSuffix(name, ".d.lua") {
+			continue
+		}
+		full := filepath.Join(outDir, name)
+		if IsGeneratedLibraryStub(full) {
+			if err := os.Remove(full); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 var lualsBuiltinLibs = []string{
@@ -332,9 +423,7 @@ func writeEntryStub(sb *strings.Builder, e contract.Entry, targetPath string) {
 		}
 	case "callback", "field":
 		if len(e.CallForms) > 0 && e.Initial == nil {
-			for _, cf := range e.CallForms {
-				writeCallFormStub(sb, targetPath, cf)
-			}
+			writeCallFormsStub(sb, targetPath, e.CallForms)
 		} else {
 			writeDocComment(sb, e.Description)
 			if e.Type != nil {
@@ -343,13 +432,91 @@ func writeEntryStub(sb *strings.Builder, e contract.Entry, targetPath string) {
 			sb.WriteString(fmt.Sprintf("%s = nil\n\n", targetPath))
 		}
 	case "function", "method":
-		for _, cf := range e.CallForms {
-			writeCallFormStub(sb, targetPath, cf)
-		}
+		writeCallFormsStub(sb, targetPath, e.CallForms)
 	}
 }
 
-func writeCallFormStub(sb *strings.Builder, targetPath string, cf contract.CallForm) {
+// writeCallFormsStub emits a single LuaCATS function declaration carrying all
+// call forms via `---@overload` annotations when multiple forms are present.
+// Using one function declaration with `---@overload` ensures aliases such as
+// `prj = project` inherit every overload in LuaLS instead of only the last
+// repeated `function` definition.
+func writeCallFormsStub(sb *strings.Builder, targetPath string, forms []contract.CallForm) {
+	if len(forms) == 0 {
+		return
+	}
+	if len(forms) == 1 {
+		writeCallFormStub(sb, targetPath, forms[0], nil, nil)
+		return
+	}
+
+	// Prefer the first form with explicit generics as the primary declaration so
+	// its parameter bindings stay directly attached to the function signature.
+	primaryIdx := 0
+	for i, cf := range forms {
+		if len(cf.Generics) > 0 {
+			primaryIdx = i
+			break
+		}
+	}
+
+	// Collect all unique generic parameters across all forms so `---@generic`
+	// bounds apply to both `---@overload` lines and the primary declaration.
+	var combinedGenerics []contract.GenericParam
+	seenGen := make(map[string]bool)
+	for _, cf := range forms {
+		for _, g := range cf.Generics {
+			if !seenGen[g.Name] {
+				seenGen[g.Name] = true
+				combinedGenerics = append(combinedGenerics, g)
+			}
+		}
+	}
+
+	overloads := make([]contract.CallForm, 0, len(forms)-1)
+	for i, cf := range forms {
+		if i != primaryIdx {
+			overloads = append(overloads, cf)
+		}
+	}
+	writeCallFormStub(sb, targetPath, forms[primaryIdx], overloads, combinedGenerics)
+}
+
+func callFormAsOverloadType(cf contract.CallForm) luals.TypeExpr {
+	args := make([]luals.TypeFuncArg, 0, len(cf.Params)+1)
+	if cf.Method && cf.Receiver != "" {
+		args = append(args, luals.TypeFuncArg{
+			Name: "self",
+			Type: luals.TypeExpr{Kind: "name", Name: cf.Receiver},
+		})
+	}
+	for _, p := range cf.Params {
+		args = append(args, luals.TypeFuncArg{
+			Name:     p.Name,
+			Optional: p.Optional,
+			Vararg:   p.Vararg,
+			Type:     p.Type,
+		})
+	}
+	rets := make([]luals.TypeFuncRet, 0, len(cf.Returns))
+	for _, r := range cf.Returns {
+		rets = append(rets, luals.TypeFuncRet{
+			Position: r.Position,
+			Name:     r.Name,
+			Optional: r.Optional,
+			Vararg:   r.Vararg,
+			Type:     r.Type,
+		})
+	}
+	return luals.TypeExpr{
+		Kind:     "function",
+		Async:    cf.Async,
+		FuncArgs: args,
+		Returns:  rets,
+	}
+}
+
+func writeCallFormStub(sb *strings.Builder, targetPath string, cf contract.CallForm, overloads []contract.CallForm, sharedGenerics []contract.GenericParam) {
 	writeDocComment(sb, cf.Description)
 	if cf.Async {
 		sb.WriteString("---@async\n")
@@ -357,8 +524,15 @@ func writeCallFormStub(sb *strings.Builder, targetPath string, cf contract.CallF
 	if cf.Deprecated {
 		sb.WriteString("---@deprecated\n")
 	}
-	if len(cf.Generics) > 0 {
-		sb.WriteString(formatGenericTag(cf.Generics))
+	generics := cf.Generics
+	if len(sharedGenerics) > 0 {
+		generics = sharedGenerics
+	}
+	if len(generics) > 0 {
+		sb.WriteString(formatGenericTag(generics))
+	}
+	for _, ov := range overloads {
+		sb.WriteString(fmt.Sprintf("---@overload %s\n", contract.FormatType(callFormAsOverloadType(ov))))
 	}
 	var argNames []string
 	for _, p := range cf.Params {

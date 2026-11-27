@@ -22,7 +22,7 @@ Some commands end the line or callback that called them. For example, when `proj
 
 Compy uses LÖVE 11.5. You can use `utf8` directly. The `love.joystick` and `love.physics` modules are unavailable. Availability notes tell you when a command differs between a Compy, the desktop IDE, and the web demo.
 
-For walkthroughs of the input widget and event dispatch chain, see the [input widget guide](input_api.md). The `board.microbit.robot` section documents the five classroom robot words (`move`, `light`, `distance`, `turn`, `go`) that run on a BBC micro:bit V2 board after you upload `src/examples/microbit/tpbot.lua` or `src/examples/microbit/tpbot-radio.lua` from the `microbit` project; for the underlying board firmware APIs, see the [micro:bit Lua firmware repository](https://github.com/nagydani/microbit-lua).]],
+For walkthroughs of the input widget and event dispatch chain, see the [input widget guide](input_api.md). The `board.microbit.robot` section documents the five classroom robot words (`move`, `light`, `distance`, `turn`, `go`) that run on a BBC micro:bit V2 board after you upload `tpbot.lua` or `tpbot-radio.lua` from the `microbit` project; for the underlying board firmware APIs, see the [micro:bit Lua firmware repository](https://github.com/nagydani/microbit-lua).]],
   reference = "doc/api.md",
   lockfile = "api/dependencies.lock.json",
   registries = {
@@ -86,7 +86,7 @@ For walkthroughs of the input widget and event dispatch chain, see the [input wi
     },
     ["microbit-lua"] = {
       repository = "https://github.com/nagydani/microbit-lua",
-      revision = "d7a3b8b2ca5f39f20b390b907593f6dd41bc0091",
+      revision = "5cb9d1d912fee1f7c07fdba0ea3908dc87235bd9",
       surfaces = {
         "board.prompt",
         "board.tpbot",
@@ -99,7 +99,7 @@ For walkthroughs of the input widget and event dispatch chain, see the [input wi
   surfaces = {
     ["board.microbit.robot"] = {
       title = "micro:bit Robot Classroom Words (On-Board Scripts)",
-      description = "Open the `microbit` project and upload `src/examples/microbit/tpbot.lua` with `upload(\"tpbot.lua\")` (USB prompt) or `src/examples/microbit/tpbot-radio.lua` with `upload(\"tpbot-radio.lua\")` (starts in `listen()` at boot for radio control via `connect(\"<board-name>\")`). Both scripts run on the BBC micro:bit V2 board (Lua 5.1 firmware) rather than inside the Compy IDE, and define the same five global words (`move`, `light`, `distance`, `turn`, `go`) over the board prompt and pre-required `tpbot` and `tpbot2` modules.",
+      description = "Open the `microbit` project and upload `tpbot.lua` with `upload(\"tpbot.lua\")` (USB prompt) or `tpbot-radio.lua` with `upload(\"tpbot-radio.lua\")` (starts in `listen()` at boot for radio control via `connect(\"<board-name>\")`). Both scripts run on the BBC micro:bit V2 board (Lua 5.1 firmware) rather than inside the Compy IDE, and define the same five global words (`move`, `light`, `distance`, `turn`, `go`) over the board prompt and pre-required `tpbot` and `tpbot2` modules.",
       files = {
         "api/examples/microbit-robot.d.lua",
       },
@@ -230,7 +230,7 @@ For walkthroughs of the input widget and event dispatch chain, see the [input wi
       profiles = {
         ["microbit-v2-tpbot"] = {
           title = "micro:bit V2 (tpbot.lua uploaded)",
-          description = "micro:bit V2 board booted with src/examples/microbit/tpbot.lua after upload(\"tpbot.lua\"); starts at the USB serial REPL prompt with move, light, distance, turn, and go.",
+          description = "micro:bit V2 board booted with tpbot.lua after upload(\"tpbot.lua\"); starts at the USB serial REPL prompt with move, light, distance, turn, and go.",
           runner = "microbit-v2-board",
           setupFixture = "board.microbit.tpbot",
           features = { "usb-prompt" },
@@ -239,7 +239,7 @@ For walkthroughs of the input widget and event dispatch chain, see the [input wi
         },
         ["microbit-v2-tpbot-radio"] = {
           title = "micro:bit V2 (tpbot-radio.lua uploaded)",
-          description = "micro:bit V2 board booted with src/examples/microbit/tpbot-radio.lua after upload(\"tpbot-radio.lua\"); defines the same five words and starts in listen() at boot for radio REPL control via connect(\"<board-name>\").",
+          description = "micro:bit V2 board booted with tpbot-radio.lua after upload(\"tpbot-radio.lua\"); defines the same five words and starts in listen() at boot for radio REPL control via connect(\"<board-name>\").",
           runner = "microbit-v2-board",
           setupFixture = "board.microbit.tpbot-radio",
           features = { "radio-listen" },

@@ -1006,6 +1006,606 @@ function compy.installHook(cb, nested) end
 			}
 		}
 	})
+
+	// 5. Overloaded function alias preservation (`prj = project`), profile-filtered
+	// overloads, generics, and nested optionality on aliased overloaded functions.
+	t.Run("overloaded-alias-prj-and-profile-filter", func(t *testing.T) {
+		dir := t.TempDir()
+		apiDir := filepath.Join(dir, "api")
+		_ = os.MkdirAll(apiDir, 0o755)
+		pkg := `return {
+  format = "compy-api/v1",
+  name = "console-alias-regression",
+  dependencies = {},
+  surfaces = {
+    ["ide.console"] = {
+      files = { "api/console.d.lua" },
+      imports = {},
+      exports = { { kind = "global", name = "_G" } },
+      profiles = {
+        ["default"] = { runner = "r", setupFixture = "f", features = {}, luaVersion = "LuaJIT" },
+        ["extended"] = { runner = "r", setupFixture = "f", features = { "extra" }, luaVersion = "LuaJIT" },
+      },
+    },
+  },
+}
+`
+		stub := `---@meta
+
+-- api: {"case": "query", "checks": ["console.project.query"]}
+---Query the active workspace project name.
+-- api.param: {"default": null}
+---@param name? nil Omit or pass nil to query.
+---@return string name Selected project name.
+function project(name) end
+
+-- api: {"case": "switch", "checks": ["console.project.switch"]}
+---Open or create a workspace project.
+---@param name string Project name to open or create.
+---@return false ok Refusal marker.
+---@return string message Refusal explanation.
+function project(name) end
+
+-- api: {"case": "by-slot", "profiles": ["extended"], "checks": ["console.project.slot"]}
+---Extended-only numeric slot overload.
+---@param slot integer Slot index.
+---@return string name Selected project name.
+function project(slot) end
+
+-- api: {"checks": ["console.prj-alias"]}
+---Shorthand alias for project.
+prj = project
+
+-- api: {"case": "generic", "checks": ["run.generic"]}
+---Generic identity helper.
+---@generic T: table
+---@param v T Table value.
+---@return T copy Table result.
+function run(v) end
+
+-- api: {"case": "callback", "checks": ["run.callback"]}
+---Invoke an optional callback returning an optional boolean.
+---@param cb? fun(x: integer): boolean? Optional callback.
+---@return (fun(): boolean?)? next Optional next callback.
+function run(cb) end
+
+-- api: {"checks": ["run.alias"]}
+---Alias of overloaded generic/callback function.
+runAlias = run
+`
+		pkgPath := filepath.Join(apiDir, "package.lua")
+		_ = os.WriteFile(pkgPath, []byte(pkg), 0o644)
+		_ = os.WriteFile(filepath.Join(apiDir, "console.d.lua"), []byte(stub), 0o644)
+
+		_, bundles, err := extractPackage(pkgPath, "draft", "lua-language-server", "")
+		if err != nil {
+			t.Fatalf("extract console alias regression failed: %v", err)
+		}
+
+		// Default profile: query + switch overloads only (numeric slot excluded).
+		defLib := filepath.Join(t.TempDir(), "lib-default")
+		if err := render.WriteEditorLibrary(defLib, bundles[0].ByProfile["default"]); err != nil {
+			t.Fatalf("WriteEditorLibrary(default) failed: %v", err)
+		}
+		assertDirectLibraryCheckClean(t, defLib)
+
+		defStub, _ := os.ReadFile(filepath.Join(defLib, "ide-console.d.lua"))
+		if !strings.Contains(string(defStub), "---@overload fun(name: string): false, string") {
+			t.Fatalf("expected overload annotation on project in default stub:\n%s", string(defStub))
+		}
+		if strings.Contains(string(defStub), "slot: integer") {
+			t.Fatalf("default profile leaked extended-only overload:\n%s", string(defStub))
+		}
+		if !strings.Contains(string(defStub), "---@generic T: table\n---@overload fun(cb?: fun(x: integer): boolean?): ((fun(): boolean?)?)") {
+			t.Fatalf("expected generic + nested optional overload on run:\n%s", string(defStub))
+		}
+
+		checkLua := strings.Join([]string{
+			`---@type string`,                             // 0
+			`local a = prj()`,                             // 1: valid query overload
+			`---@type string`,                             // 2
+			`local b = prj(nil)`,                          // 3: valid explicit nil query
+			`---@type false`,                              // 4
+			`local ok, msg = prj("art")`,                  // 5: valid named switch
+			`prj({})`,                                     // 6: INVALID param-type-mismatch
+			`prj(123)`,                                    // 7: INVALID param-type-mismatch (extended-only slot excluded)
+			`local tbl = runAlias({ k = 1 })`,             // 8: valid generic overload via alias
+			`local _ = tbl.k`,                             // 9: generic type preserved
+			`local nxt = runAlias(function(x) return nil end)`, // 10: valid nested optional callback via alias
+			`local _ = nxt()`,                             // 11: INVALID need-check-nil (outer optional return preserved)
+			`return { a, b, ok, msg }`,                    // 12
+		}, "\n") + "\n"
+
+		wsDir := t.TempDir()
+		writeConsumerLuarc(t, defLib, wsDir, defLib, map[string]string{
+			"param-type-mismatch":  "Warning",
+			"assign-type-mismatch": "Warning",
+			"need-check-nil":       "Warning",
+			"undefined-doc-name":   "Warning",
+		})
+		_ = os.WriteFile(filepath.Join(wsDir, "check.lua"), []byte(checkLua), 0o644)
+
+		res, err := luals.RunCheck("lua-language-server", wsDir)
+		if err != nil {
+			t.Fatalf("luals --check failed: %v", err)
+		}
+		byLine := make(map[int][]string)
+		for uri, diags := range res.Diagnostics {
+			if strings.HasSuffix(uri, ".d.lua") && len(diags) > 0 {
+				t.Errorf("generated stub %s had diagnostics: %+v", uri, diags)
+			}
+			if !strings.HasSuffix(uri, "check.lua") {
+				continue
+			}
+			for _, d := range diags {
+				byLine[d.Range.Start.Line] = append(byLine[d.Range.Start.Line], d.Code)
+			}
+		}
+		for _, okLine := range []int{1, 3, 5, 8, 9, 10} {
+			if codes := byLine[okLine]; len(codes) > 0 {
+				t.Errorf("default profile positive line %d had unexpected diagnostics: %v (all: %+v)", okLine, codes, res.Diagnostics)
+			}
+		}
+		for line, wantCode := range map[int]string{
+			6:  "param-type-mismatch",
+			7:  "param-type-mismatch",
+			11: "need-check-nil",
+		} {
+			matched := false
+			for _, c := range byLine[line] {
+				if c == wantCode {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				t.Errorf("default profile negative line %d expected %q, got %v (all: %+v)", line, wantCode, byLine[line], res.Diagnostics)
+			}
+		}
+
+		// Extended profile: numeric slot overload IS accepted on prj(123), prj({}) still rejected.
+		extLib := filepath.Join(t.TempDir(), "lib-extended")
+		if err := render.WriteEditorLibrary(extLib, bundles[0].ByProfile["extended"]); err != nil {
+			t.Fatalf("WriteEditorLibrary(extended) failed: %v", err)
+		}
+		assertDirectLibraryCheckClean(t, extLib)
+		extWS := t.TempDir()
+		writeConsumerLuarc(t, extLib, extWS, extLib, map[string]string{"param-type-mismatch": "Warning"})
+		_ = os.WriteFile(filepath.Join(extWS, "check.lua"), []byte("local _ = prj(123)\nprj({})\n"), 0o644)
+		extRes, err := luals.RunCheck("lua-language-server", extWS)
+		if err != nil {
+			t.Fatalf("luals --check (extended) failed: %v", err)
+		}
+		foundBadTable := false
+		for uri, diags := range extRes.Diagnostics {
+			if !strings.HasSuffix(uri, "check.lua") {
+				continue
+			}
+			for _, d := range diags {
+				if d.Range.Start.Line == 0 {
+					t.Errorf("extended profile unexpectedly rejected prj(123): %+v", d)
+				}
+				if d.Range.Start.Line == 1 && d.Code == "param-type-mismatch" {
+					foundBadTable = true
+				}
+			}
+		}
+		if !foundBadTable {
+			t.Fatalf("extended profile did not reject prj({}): %+v", extRes.Diagnostics)
+		}
+	})
+
+	// 6. Documented combined board consumer setup: board.prompt base settings +
+	// board.tpbot2 module library in workspace.library.
+	t.Run("board-prompt-plus-tpbot2-consumer", func(t *testing.T) {
+		dir := t.TempDir()
+		apiDir := filepath.Join(dir, "api")
+		_ = os.MkdirAll(apiDir, 0o755)
+		pkg := `return {
+  format = "compy-api/v1",
+  name = "board-combined-regression",
+  dependencies = {
+    ["lua-5.1"] = {
+      repository = "https://www.lua.org/manual/5.1/",
+      revision = "5.1.5",
+      surfaces = { "lua51.base", "lua51.table", "lua51.string", "lua51.math" },
+      kind = "upstream",
+    },
+  },
+  surfaces = {
+    ["board.prompt"] = {
+      files = { "api/globals.d.lua" },
+      imports = {
+        { dependency = "lua-5.1", surface = "lua51.base", globals = { "print", "pairs", "ipairs" }, files = {} },
+        { dependency = "lua-5.1", surface = "lua51.table", modules = { "table" }, files = {} },
+        { dependency = "lua-5.1", surface = "lua51.string", modules = { "string" }, files = {} },
+        { dependency = "lua-5.1", surface = "lua51.math", modules = { "math" }, files = {} },
+      },
+      exports = { { kind = "global", name = "_G" } },
+      profiles = {
+        ["microbit-v2-tpbot"] = { runner = "board", setupFixture = "f", features = {}, luaVersion = "Lua 5.1" },
+      },
+    },
+    ["board.tpbot2"] = {
+      files = { "api/tpbot2.d.lua" },
+      imports = {},
+      exports = { { kind = "module", name = "tpbot2", moduleFile = "api/tpbot2.d.lua" } },
+      profiles = {
+        ["microbit-v2-tpbot"] = { runner = "board", setupFixture = "f", features = {}, luaVersion = "Lua 5.1" },
+      },
+    },
+  },
+}
+`
+		globalsStub := `---@meta
+
+-- api: {"checks": ["board.loader.require"]}
+---Load a built-in firmware module.
+---@param modname string Built-in module name.
+---@return any module Loaded module table.
+function require(modname) end
+
+-- api: {"kind": "namespace"}
+---Minimal I/O namespace exposing only io.write.
+io = {}
+
+-- api: {"checks": ["board.prompt.io-write"]}
+---Write string to active REPL output.
+---@param s string Text to write.
+function io.write(s) end
+`
+		tpbot2Stub := `---@meta tpbot2
+
+-- api: {"kind": "namespace"}
+---TPBot Edu driver loaded via require("tpbot2").
+local tpbot2 = {}
+
+-- api: {"checks": ["board.tpbot2.set-light"]}
+---Set RGB headlights.
+---@param r number Red channel.
+---@param g number Green channel.
+---@param b number Blue channel.
+function tpbot2.setLight(r, g, b) end
+
+-- api: {"checks": ["board.tpbot2.run-distance"]}
+---Drive straight by mm millimeters.
+---@param mm number Distance in millimeters.
+function tpbot2.runDistance(mm) end
+
+return tpbot2
+`
+		pkgPath := filepath.Join(apiDir, "package.lua")
+		_ = os.WriteFile(pkgPath, []byte(pkg), 0o644)
+		_ = os.WriteFile(filepath.Join(apiDir, "globals.d.lua"), []byte(globalsStub), 0o644)
+		_ = os.WriteFile(filepath.Join(apiDir, "tpbot2.d.lua"), []byte(tpbot2Stub), 0o644)
+
+		_, bundles, err := extractPackage(pkgPath, "draft", "lua-language-server", "")
+		if err != nil {
+			t.Fatalf("extract board combined regression failed: %v", err)
+		}
+		var promptC, tpbot2C *contract.Contract
+		for _, b := range bundles {
+			switch b.SurfaceID {
+			case "board.prompt":
+				promptC = b.ByProfile["microbit-v2-tpbot"]
+			case "board.tpbot2":
+				tpbot2C = b.ByProfile["microbit-v2-tpbot"]
+			}
+		}
+		if promptC == nil || tpbot2C == nil {
+			t.Fatalf("expected both board.prompt and board.tpbot2 contracts")
+		}
+
+		promptLib := filepath.Join(t.TempDir(), "board-prompt-lib")
+		tpbot2Lib := filepath.Join(t.TempDir(), "board-tpbot2-lib")
+		if err := render.WriteEditorLibrary(promptLib, promptC); err != nil {
+			t.Fatalf("WriteEditorLibrary(prompt) failed: %v", err)
+		}
+		if err := render.WriteEditorLibrary(tpbot2Lib, tpbot2C); err != nil {
+			t.Fatalf("WriteEditorLibrary(tpbot2) failed: %v", err)
+		}
+		assertDirectLibraryCheckClean(t, promptLib)
+		assertDirectLibraryCheckClean(t, tpbot2Lib)
+
+		// Module-only library .luarc.json must NOT fabricate runtime.builtin.
+		rawModCfg, _ := os.ReadFile(filepath.Join(tpbot2Lib, ".luarc.json"))
+		var modCfg map[string]any
+		if err := json.Unmarshal(rawModCfg, &modCfg); err != nil {
+			t.Fatal(err)
+		}
+		if _, hasBuiltin := modCfg["runtime.builtin"]; hasBuiltin {
+			t.Fatalf("module-only library must not fabricate runtime.builtin: %s", string(rawModCfg))
+		}
+
+		// Documented consumer setup: board.prompt .luarc.json as base + both
+		// library paths in workspace.library.
+		wsDir := t.TempDir()
+		rawBaseCfg, err := os.ReadFile(filepath.Join(promptLib, ".luarc.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var consumerCfg map[string]any
+		if err := json.Unmarshal(rawBaseCfg, &consumerCfg); err != nil {
+			t.Fatal(err)
+		}
+		consumerCfg["workspace.library"] = []string{promptLib, tpbot2Lib}
+		cfgBytes, _ := json.MarshalIndent(consumerCfg, "", "  ")
+		_ = os.WriteFile(filepath.Join(wsDir, ".luarc.json"), append(cfgBytes, '\n'), 0o644)
+
+		checkLua := strings.Join([]string{
+			`io.write("ready\n")`,             // 0: valid
+			`local tpbot2 = require("tpbot2")`, // 1: valid module load
+			`tpbot2.setLight(0, 128, 255)`,    // 2: valid module call
+			`tpbot2.runDistance(145)`,         // 3: valid module call
+			`os.remove("a")`,                  // 4: INVALID undefined-global
+			`local _ = io.open("a")`,          // 5: INVALID undefined-field
+			`tpbot2.setLight("bad", 0, 0)`,    // 6: INVALID param-type-mismatch
+		}, "\n") + "\n"
+		_ = os.WriteFile(filepath.Join(wsDir, "check.lua"), []byte(checkLua), 0o644)
+
+		res, err := luals.RunCheck("lua-language-server", wsDir)
+		if err != nil {
+			t.Fatalf("luals --check failed: %v", err)
+		}
+		foundNoOs, foundNoIoOpen, foundBadLight := false, false, false
+		for uri, diags := range res.Diagnostics {
+			if strings.HasSuffix(uri, ".d.lua") && len(diags) > 0 {
+				t.Errorf("library stub %s produced diagnostics: %+v", uri, diags)
+			}
+			if !strings.HasSuffix(uri, "check.lua") {
+				continue
+			}
+			for _, d := range diags {
+				if d.Range.Start.Line <= 3 {
+					t.Errorf("valid board+tpbot2 line %d produced unexpected diagnostic: %+v", d.Range.Start.Line, d)
+				}
+				if d.Range.Start.Line == 4 && d.Code == "undefined-global" && strings.Contains(d.Message, "os") {
+					foundNoOs = true
+				}
+				if d.Range.Start.Line == 5 && d.Code == "undefined-field" && strings.Contains(d.Message, "open") {
+					foundNoIoOpen = true
+				}
+				if d.Range.Start.Line == 6 && d.Code == "param-type-mismatch" {
+					foundBadLight = true
+				}
+			}
+		}
+		if !foundNoOs || !foundNoIoOpen || !foundBadLight {
+			t.Fatalf("combined board.prompt+tpbot2 missing diagnostics: noOs=%v noIoOpen=%v badLight=%v; got: %+v",
+				foundNoOs, foundNoIoOpen, foundBadLight, res.Diagnostics)
+		}
+	})
+}
+
+func TestRealConsolePrjAliasOverloads(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkgPath, err := filepath.Abs(filepath.Join(wd, "..", "..", "..", "..", "api", "package.lua"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(pkgPath); err != nil {
+		t.Skipf("package api/package.lua not present at %s", pkgPath)
+	}
+
+	_, bundles, err := extractPackage(pkgPath, "draft", "lua-language-server", "")
+	if err != nil {
+		t.Fatalf("extract real ide package failed: %v", err)
+	}
+	var consoleC *contract.Contract
+	for _, b := range bundles {
+		if b.SurfaceID == "ide.console" {
+			consoleC = b.ByProfile["android-default"]
+			break
+		}
+	}
+	if consoleC == nil {
+		t.Fatalf("ide.console android-default profile not found")
+	}
+
+	libDir := filepath.Join(t.TempDir(), "console-lib")
+	if err := render.WriteEditorLibrary(libDir, consoleC); err != nil {
+		t.Fatalf("WriteEditorLibrary failed: %v", err)
+	}
+
+	wsDir := t.TempDir()
+	writeConsumerLuarc(t, libDir, wsDir, libDir, map[string]string{
+		"param-type-mismatch":  "Warning",
+		"assign-type-mismatch": "Warning",
+	})
+	checkLua := strings.Join([]string{
+		`---@type string`,
+		`local a = prj()`,
+		`---@type string`,
+		`local b = prj(nil)`,
+		`---@type false`,
+		`local ok, msg = prj("art")`,
+		`prj({})`,
+		`return { a, b, ok, msg }`,
+	}, "\n") + "\n"
+	_ = os.WriteFile(filepath.Join(wsDir, "check.lua"), []byte(checkLua), 0o644)
+
+	res, err := luals.RunCheck("lua-language-server", wsDir)
+	if err != nil {
+		t.Fatalf("luals --check failed: %v", err)
+	}
+	foundBadTable := false
+	for uri, diags := range res.Diagnostics {
+		if !strings.HasSuffix(uri, "check.lua") {
+			continue
+		}
+		for _, d := range diags {
+			if d.Range.Start.Line == 6 && d.Code == "param-type-mismatch" {
+				foundBadTable = true
+			} else {
+				t.Errorf("unexpected diagnostic on real ide.console prj check: %+v", d)
+			}
+		}
+	}
+	if !foundBadTable {
+		t.Fatalf("expected prj({}) to be rejected on real ide.console library; got: %+v", res.Diagnostics)
+	}
+}
+
+func TestRebuildRemovesStaleArtifactsPreservesHandwritten(t *testing.T) {
+	pkgDir := t.TempDir()
+	apiDir := filepath.Join(pkgDir, "api")
+	_ = os.MkdirAll(apiDir, 0o755)
+	outDir := filepath.Join(t.TempDir(), "dist-api")
+	refPath := filepath.Join(t.TempDir(), "api.md")
+
+	writeV1 := func() {
+		pkg := `return {
+  format = "compy-api/v1",
+  name = "rebuild-test",
+  reference = "doc/api.md",
+  dependencies = {},
+  surfaces = {
+    ["lib.easy"] = {
+      files = { "api/easy.d.lua" },
+      imports = {},
+      exports = { { kind = "module", name = "easy", moduleFile = "api/easy.d.lua" } },
+      profiles = {
+        ["default"] = { runner = "r", setupFixture = "f", features = {}, luaVersion = "LuaJIT" },
+        ["extended"] = { runner = "r", setupFixture = "f", features = { "ext" }, luaVersion = "LuaJIT" },
+        ["ephemeral"] = { runner = "r", setupFixture = "f", features = { "eph" }, luaVersion = "LuaJIT" },
+      },
+    },
+  },
+}
+`
+		stub := `---@meta easy
+
+-- api: {"kind": "namespace"}
+---Easy library.
+local easy = {}
+
+-- api: {"checks": ["easy.draw"]}
+---Draw something.
+function easy.draw() end
+
+return easy
+`
+		_ = os.WriteFile(filepath.Join(apiDir, "package.lua"), []byte(pkg), 0o644)
+		_ = os.WriteFile(filepath.Join(apiDir, "easy.d.lua"), []byte(stub), 0o644)
+	}
+
+	writeV1()
+	if err := runBuild([]string{"--package", filepath.Join(apiDir, "package.lua"), "--mode", "draft", "--out", outDir, "--reference", refPath}); err != nil {
+		t.Fatalf("build v1 failed: %v", err)
+	}
+
+	// Verify v1 outputs exist.
+	for _, rel := range []string{
+		"default/contract.json",
+		"default/library/easy.d.lua",
+		"default/library/lib-easy.d.lua",
+		"default/library/.luarc.json",
+		"extended/contract.json",
+		"extended/library/easy.d.lua",
+		"ephemeral/contract.json",
+		"ephemeral/library/easy.d.lua",
+	} {
+		if _, err := os.Stat(filepath.Join(outDir, rel)); err != nil {
+			t.Fatalf("v1 missing expected output %s: %v", rel, err)
+		}
+	}
+
+	// Place handwritten files in library/, --out root, and an obsolete profile dir.
+	handwrittenFiles := map[string]string{
+		"default/library/handwritten.d.lua": "---@meta\n-- user-written helper stub\nuserGlobal = 1\n",
+		"default/library/notes.txt":         "keep me in library\n",
+		"user-notes.txt":                    "keep me at dist root\n",
+		"other-dir/keep.lua":                "return true\n",
+		"extended/keep-me.txt":              "keep me inside removed profile dir\n",
+	}
+	for rel, content := range handwrittenFiles {
+		p := filepath.Join(outDir, rel)
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A FAILED rebuild must NOT delete any existing v1 artifacts.
+	_ = os.WriteFile(filepath.Join(apiDir, "easy.d.lua"), []byte("not valid meta\n"), 0o644)
+	if err := runBuild([]string{"--package", filepath.Join(apiDir, "package.lua"), "--mode", "draft", "--out", outDir, "--reference", refPath}); err == nil {
+		t.Fatalf("expected invalid build to fail")
+	}
+	if _, err := os.Stat(filepath.Join(outDir, "default/library/easy.d.lua")); err != nil {
+		t.Fatalf("failed rebuild deleted existing easy.d.lua: %v", err)
+	}
+
+	// Build v2: rename module easy -> easy_new and remove profiles extended & ephemeral.
+	pkgV2 := `return {
+  format = "compy-api/v1",
+  name = "rebuild-test",
+  reference = "doc/api.md",
+  dependencies = {},
+  surfaces = {
+    ["lib.easy"] = {
+      files = { "api/easy_new.d.lua" },
+      imports = {},
+      exports = { { kind = "module", name = "easy_new", moduleFile = "api/easy_new.d.lua" } },
+      profiles = {
+        ["default"] = { runner = "r", setupFixture = "f", features = {}, luaVersion = "LuaJIT" },
+      },
+    },
+  },
+}
+`
+	stubV2 := `---@meta easy_new
+
+-- api: {"kind": "namespace"}
+---Renamed easy library.
+local easy_new = {}
+
+-- api: {"checks": ["easy_new.draw"]}
+---Draw something.
+function easy_new.draw() end
+
+return easy_new
+`
+	_ = os.Remove(filepath.Join(apiDir, "easy.d.lua"))
+	_ = os.WriteFile(filepath.Join(apiDir, "package.lua"), []byte(pkgV2), 0o644)
+	_ = os.WriteFile(filepath.Join(apiDir, "easy_new.d.lua"), []byte(stubV2), 0o644)
+
+	if err := runBuild([]string{"--package", filepath.Join(apiDir, "package.lua"), "--mode", "draft", "--out", outDir, "--reference", refPath}); err != nil {
+		t.Fatalf("build v2 failed: %v", err)
+	}
+
+	// New module stub exists; stale module stub and obsolete profile outputs are removed.
+	if _, err := os.Stat(filepath.Join(outDir, "default/library/easy_new.d.lua")); err != nil {
+		t.Fatalf("v2 missing easy_new.d.lua: %v", err)
+	}
+	for _, gone := range []string{
+		"default/library/easy.d.lua",
+		"extended/contract.json",
+		"extended/library/easy.d.lua",
+		"extended/library/lib-easy.d.lua",
+		"extended/library/.luarc.json",
+		"ephemeral/contract.json",
+		"ephemeral/library/easy.d.lua",
+		"ephemeral", // completely empty obsolete profile dir pruned
+	} {
+		if _, err := os.Stat(filepath.Join(outDir, gone)); !os.IsNotExist(err) {
+			t.Errorf("stale output %s should have been removed after v2 rebuild (err=%v)", gone, err)
+		}
+	}
+
+	// Every handwritten file MUST survive untouched.
+	for rel, want := range handwrittenFiles {
+		got, err := os.ReadFile(filepath.Join(outDir, rel))
+		if err != nil {
+			t.Errorf("handwritten file %s was lost on rebuild: %v", rel, err)
+			continue
+		}
+		if string(got) != want {
+			t.Errorf("handwritten file %s contents changed: got %q, want %q", rel, string(got), want)
+		}
+	}
 }
 
 func TestFailClosedNegativeFixtures(t *testing.T) {

@@ -22,8 +22,8 @@
 ---move(50, 50, 1)
 ---move(-40, 40, 0.5)
 ---```
----@param left integer Left wheel power (`-255` to `255`, `-100` to `100` recommended; negative drives backward).
----@param right integer Right wheel power (`-255` to `255`, `-100` to `100` recommended; negative drives backward).
+---@param left number Left wheel power (`-255` to `255`, `-100` to `100` recommended; negative drives backward).
+---@param right number Right wheel power (`-255` to `255`, `-100` to `100` recommended; negative drives backward).
 ---@param seconds number Drive duration in seconds (`0` to `3600`).
 function move(left, right, seconds) end
 
@@ -38,9 +38,9 @@ function move(left, right, seconds) end
 ---light(0, 255, 0)
 ---light(0, 0, 0)
 ---```
----@param r integer Red intensity (`0` to `255`).
----@param g integer Green intensity (`0` to `255`).
----@param b integer Blue intensity (`0` to `255`).
+---@param r number Red intensity (`0` to `255`).
+---@param g number Green intensity (`0` to `255`).
+---@param b number Blue intensity (`0` to `255`).
 function light(r, g, b) end
 
 -- api: {"checks": ["board.robot-words.distance"]}

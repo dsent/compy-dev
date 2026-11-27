@@ -328,23 +328,85 @@ func isHTTPURL(u string) bool {
 	return strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://")
 }
 
-type gitInspector func(repoRoot, refPath string) (head string, dirty bool, err error)
+type gitFileInfo struct {
+	Head           string
+	InCommit       bool
+	Mode           string
+	ObjectType     string
+	CommittedBytes []byte
+}
 
-func defaultGitInspector(repoRoot, refPath string) (string, bool, error) {
+func (g gitFileInfo) IsCommittedRegularBlob() bool {
+	return g.InCommit && g.ObjectType == "blob" && (g.Mode == "100644" || g.Mode == "100755")
+}
+
+type gitInspector func(repoRoot, refPath string) (gitFileInfo, error)
+
+func defaultGitInspector(repoRoot, refPath string) (gitFileInfo, error) {
 	headCmd := exec.Command("git", "-C", repoRoot, "rev-parse", "HEAD")
 	headOut, err := headCmd.Output()
 	if err != nil {
-		return "", false, fmt.Errorf("git rev-parse HEAD in %s: %w", repoRoot, err)
+		return gitFileInfo{}, fmt.Errorf("git rev-parse HEAD in %s: %w", repoRoot, err)
 	}
-	head := strings.TrimSpace(string(headOut))
+	info := gitFileInfo{
+		Head: strings.TrimSpace(string(headOut)),
+	}
 
-	statusCmd := exec.Command("git", "-C", repoRoot, "status", "--porcelain", "--", refPath)
-	statusOut, err := statusCmd.Output()
+	cleanRef := path.Clean(refPath)
+	lsCmd := exec.Command("git", "-C", repoRoot, "ls-tree", "-z", info.Head, "--", cleanRef)
+	lsOut, err := lsCmd.Output()
 	if err != nil {
-		return "", false, fmt.Errorf("git status in %s: %w", repoRoot, err)
+		return gitFileInfo{}, fmt.Errorf("git ls-tree %s -- %s in %s: %w", info.Head, cleanRef, repoRoot, err)
 	}
-	dirty := strings.TrimSpace(string(statusOut)) != ""
-	return head, dirty, nil
+
+	mode, objType, oid, found, err := parseLsTreeEntry(lsOut, cleanRef)
+	if err != nil {
+		return gitFileInfo{}, fmt.Errorf("parse git ls-tree output for %s in %s: %w", cleanRef, repoRoot, err)
+	}
+	if !found {
+		return info, nil
+	}
+	info.InCommit = true
+	info.Mode = mode
+	info.ObjectType = objType
+
+	if info.IsCommittedRegularBlob() {
+		catCmd := exec.Command("git", "-C", repoRoot, "cat-file", "blob", oid)
+		blobBytes, err := catCmd.Output()
+		if err != nil {
+			return gitFileInfo{}, fmt.Errorf("git cat-file blob %s in %s: %w", oid, repoRoot, err)
+		}
+		info.CommittedBytes = blobBytes
+	}
+	return info, nil
+}
+
+// parseLsTreeEntry parses `git ls-tree -z` output (`<mode> <type> <oid>\t<path>\0`)
+// and returns the entry matching wantPath exactly.
+func parseLsTreeEntry(out []byte, wantPath string) (mode, objType, oid string, found bool, err error) {
+	if len(out) == 0 {
+		return "", "", "", false, nil
+	}
+	records := bytes.Split(out, []byte{0})
+	for _, rec := range records {
+		if len(rec) == 0 {
+			continue
+		}
+		tab := bytes.IndexByte(rec, '\t')
+		if tab < 0 {
+			return "", "", "", false, fmt.Errorf("malformed ls-tree record %q", string(rec))
+		}
+		entryPath := string(rec[tab+1:])
+		if entryPath != wantPath {
+			continue
+		}
+		fields := strings.Fields(string(rec[:tab]))
+		if len(fields) != 3 {
+			return "", "", "", false, fmt.Errorf("malformed ls-tree metadata %q", string(rec[:tab]))
+		}
+		return fields[0], fields[1], fields[2], true, nil
+	}
+	return "", "", "", false, nil
 }
 
 func LoadChapters(m *ManualManifest, sources map[string]string, allowLocalDrafts bool, inspect gitInspector) ([]LoadedChapter, error) {
@@ -368,18 +430,21 @@ func LoadChapters(m *ManualManifest, sources map[string]string, allowLocalDrafts
 			return nil, fmt.Errorf("chapter %q has status 'draft-local'; pin its commit or pass --allow-local-drafts", ch.ID)
 		}
 
-		head, dirty, err := inspect(root, ch.ReferencePath)
+		gitInfo, err := inspect(root, ch.ReferencePath)
 		if err != nil {
 			return nil, fmt.Errorf("chapter %q git inspection failed: %w", ch.ID, err)
 		}
-		if head != ch.Commit {
-			return nil, fmt.Errorf("chapter %q revision mismatch: manifest expects %s, checkout HEAD is %s", ch.ID, ch.Commit, head)
-		}
-		if dirty && !allowLocalDrafts {
-			return nil, fmt.Errorf("chapter %q reference %q has uncommitted or untracked local changes; commit and pin it or pass --allow-local-drafts", ch.ID, ch.ReferencePath)
+		if gitInfo.Head != ch.Commit {
+			return nil, fmt.Errorf("chapter %q revision mismatch: manifest expects %s, checkout HEAD is %s", ch.ID, ch.Commit, gitInfo.Head)
 		}
 
 		fullPath := filepath.Join(root, filepath.FromSlash(ch.ReferencePath))
+		fi, err := os.Lstat(fullPath)
+		if err != nil {
+			return nil, fmt.Errorf("chapter %q stat %s: %w", ch.ID, fullPath, err)
+		}
+		workingRegular := fi.Mode().IsRegular()
+
 		raw, err := os.ReadFile(fullPath)
 		if err != nil {
 			return nil, fmt.Errorf("chapter %q read %s: %w", ch.ID, fullPath, err)
@@ -391,13 +456,32 @@ func LoadChapters(m *ManualManifest, sources map[string]string, allowLocalDrafts
 				ch.ID, ch.ReferencePath, ch.SHA256, actualSHA)
 		}
 
+		committedMatch := gitInfo.IsCommittedRegularBlob() && workingRegular && bytes.Equal(gitInfo.CommittedBytes, raw)
+		if !committedMatch && !allowLocalDrafts {
+			switch {
+			case !gitInfo.InCommit:
+				return nil, fmt.Errorf("chapter %q reference %q is not committed at %s (untracked or ignored); commit and pin it or pass --allow-local-drafts",
+					ch.ID, ch.ReferencePath, ch.Commit)
+			case !gitInfo.IsCommittedRegularBlob():
+				return nil, fmt.Errorf("chapter %q reference %q at %s has git mode %s (%s), expected a regular blob (100644 or 100755); commit a regular file or pass --allow-local-drafts",
+					ch.ID, ch.ReferencePath, ch.Commit, gitInfo.Mode, gitInfo.ObjectType)
+			case !workingRegular:
+				return nil, fmt.Errorf("chapter %q reference %q in working tree is not a regular file; use a regular committed file or pass --allow-local-drafts",
+					ch.ID, ch.ReferencePath)
+			default:
+				return nil, fmt.Errorf("chapter %q reference %q working-tree bytes differ from committed blob at %s; commit and pin it or pass --allow-local-drafts",
+					ch.ID, ch.ReferencePath, ch.Commit)
+			}
+		}
+
+		localDirty := !committedMatch
 		out = append(out, LoadedChapter{
 			Spec:        ch,
 			Content:     strings.ReplaceAll(string(raw), "\r\n", "\n"),
 			ActualSHA:   actualSHA,
-			ActualHead:  head,
-			LocalDirty:  dirty,
-			IsDraftMode: ch.EffectiveStatus() == "draft-local" || dirty,
+			ActualHead:  gitInfo.Head,
+			LocalDirty:  localDirty,
+			IsDraftMode: ch.EffectiveStatus() == "draft-local" || localDirty,
 		})
 	}
 	return out, nil

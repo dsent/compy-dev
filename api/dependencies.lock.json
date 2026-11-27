@@ -27,7 +27,7 @@
     },
     "microbit-lua": {
       "repository": "https://github.com/nagydani/microbit-lua",
-      "revision": "d7a3b8b2ca5f39f20b390b907593f6dd41bc0091",
+      "revision": "5cb9d1d912fee1f7c07fdba0ea3908dc87235bd9",
       "files": {}
     }
   }

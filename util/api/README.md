@@ -55,9 +55,13 @@ wrapper, pass absolute paths or export `COMPY_API_CALLER_PWD="$(pwd)"` and
    pipes inside inline code spans), fenced `text` blocks for long exact failure
    messages, 80-column prose wrapping, and profile availability notes.
    Generates profile-filtered `dist/api/<profile>/library/` stubs and
-   `.luarc.json` settings (preserving generics, callable alias `---@type`
-   annotations, and selective `runtime.builtin` disables for unimported Lua
-   standard libraries). Generated Markdown includes narrow
+   `.luarc.json` settings (emitting multi-form functions with `---@overload` so
+   aliases inherit every call form, preserving generics and explicit alias
+   `---@type` annotations, and configuring selective `runtime.builtin` disables
+   on runtime-base surfaces that declare their Lua runtime imports). Rebuilding
+   into the same output directory removes stale `compy-api`-generated stubs and
+   obsolete profile outputs after a successful build while preserving
+   handwritten files. Generated Markdown includes narrow
    `markdownlint-configure-file` directives only for `MD013` (allowing wide
    code blocks, tables, and headings while keeping 80-column prose wrapping),
    `MD024` (`siblings_only`), and `MD033` (allowing `<a>` anchors only).
@@ -122,19 +126,48 @@ and detached metadata comments fail extraction.
   presence is recorded without executing or regex-scanning Lua registries, so
   scenario/fixture coverage stays explicitly unverified. Cross-file validation
   of misspelled named type references is deferred.
-- **Partial editor library configuration**: Each generated
-  `dist/api/<profile>/library/.luarc.json` configures `runtime.version`,
-  `runtime.builtin`, root-only `diagnostics.globals` (always an array), and
-  `diagnostics.severity`, with `"workspace.library": []` so checking the
-  library directory directly does not double-load its own `.d.lua` files. A
-  consumer Lua workspace points its own `.luarc.json` `"workspace.library"` at
-  the generated `library/` directory alongside those settings. LuaLS
-  `runtime.builtin` selectively disables standard libraries not imported by a
-  surface (for example, disabling `os`, `debug`, `io`, and `package` on
-  micro:bit board profiles while preserving prompt-only `io.write`). Because
-  LuaLS toggles built-ins at library granularity and upstream modules are not
-  flattened yet, sub-module omissions (such as `dofile`/`loadfile` on a board
-  without a filesystem) remain partial editor support.
+- **Web demo imports**: The draft IDE import list still includes `jit` on
+  the Lua 5.1 web profile. Its generated editor library can therefore suggest
+  unavailable LuaJIT calls. The manual labels `jit` as LuaJIT-only; exact
+  profile-specific upstream import expansion remains unimplemented.
+- **Editor library configuration and board consumer setup**: Each generated
+  `library/.luarc.json` sets `runtime.version`, root-only `diagnostics.globals`
+  (always an array), `diagnostics.severity`, and `"workspace.library": []` so
+  checking the `library/` directory directly does not double-load its own
+  `.d.lua` files. `runtime.builtin` disables unimported Lua standard libraries
+  only on runtime-base surfaces that declare explicit Lua runtime imports (such
+  as `board.prompt`, which disables `os`, `debug`, `io`, and `package` while
+  keeping prompt-only `io.write`). Individual board module surfaces (such as
+  `board.compass`, `board.tpbot`, `board.tpbot2`, `board.planetx`, and
+  `board.robot`) do not describe a complete Lua runtime environment; their
+  generated `library/.luarc.json` is for isolated stub checks, not a standalone
+  runtime configuration.
+
+  For a micro:bit board consumer workspace, start from `board.prompt`'s
+  generated `library/.luarc.json` for the matching firmware profile as the base
+  configuration, then add `board.prompt`'s `library/` and the matching-profile
+  module `library/` directories to `"workspace.library"`:
+
+  ```json
+  {
+    "runtime.version": "Lua 5.1",
+    "runtime.builtin": {
+      "...": "copy from board-prompt/<profile>/library/.luarc.json"
+    },
+    "workspace.library": [
+      "path/to/dist/api/board-prompt/<profile>/library",
+      "path/to/dist/api/board-tpbot2/<profile>/library"
+    ],
+    "workspace.checkThirdParty": false,
+    "diagnostics.disable": ["duplicate-set-field"],
+    "diagnostics.globals": ["ipairs", "pairs", "print"],
+    "diagnostics.severity": { "undefined-field": "Warning" }
+  }
+  ```
+
+  Because LuaLS toggles built-ins at module granularity and full upstream
+  library trees remain unexpanded, sub-module omissions (such as `dofile` and
+  `loadfile` on a board without a filesystem) remain partial editor support.
 
 ## Running Tests
 

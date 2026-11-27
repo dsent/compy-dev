@@ -196,7 +196,8 @@
 ---Project input widget and three-tier event dispatch surface.
 ---The `compy.input` container and its sub-table references (`callbacks`,
 ---`hooks`, `shortcuts`, `fn`) are read-only; assigning directly to `compy.input`
----raises an error. For walkthrough examples, see `doc/input_api.md`.
+---raises an error. For walkthrough examples, see the
+---[input widget guide](input_api.md).
 ---
 ---Event dispatch order for every channel in `InputEventName`:
 --- 1. Platform keys (such as Ctrl+T, Ctrl+Q, Ctrl+R, Ctrl+Escape, F12, and
