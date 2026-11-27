@@ -10,7 +10,8 @@
 ---The `compy.serial` table refuses assignment to unknown keys on the assigning
 ---line. On Android Compies, connects to a plugged-in micro:bit over USB
 ---CDC-ACM; on desktop builds without a USB serial backend, `isConnected()` is
----`false` and `send`/`reset` return `nil, "no device connected"`.
+---`false`. On those desktop builds, `send` returns `nil, "no device connected"`
+---and `reset` returns `nil, "no serial on this platform"`.
 ---
 ---Event delivery order per frame: raw chunks fire `bytesreceived` first, then
 ---any lines completed by those chunks fire `linereceived`, and finally
@@ -154,25 +155,29 @@ serial = compy.serial
 ---micro:bit board detection and firmware flashing helpers.
 compy.microbit = {}
 
--- api: {"checks": ["microbit.flash.android", "microbit.flash.desktop"], "failures": [{"id": "no-board-or-empty-data", "condition": "No micro:bit is connected/detected, `content` is not a non-empty string, a flash is already running, or the board cannot be flashed.", "channel": "returns", "checks": ["microbit.flash.refused"]}, {"id": "invalid-hex-image", "condition": "On Android/Compy, the Intel HEX file is damaged, cut short, universal-format, empty, too small, out of nRF52833 flash bounds, or targets the interface chip.", "channel": "device", "checks": ["microbit.flash.invalid-hex"]}]}
+-- api: {"checks": ["microbit.flash.android", "microbit.flash.desktop"], "failures": [{"id": "refused-return", "condition": "On Android/Compy, no micro:bit is connected, `content` is not a non-empty string, a flash is already running, or CMSIS-DAP cannot open; on desktop, `content` is empty or writing/renaming `microbit.hex` fails.", "channel": "returns", "checks": ["microbit.flash.refused"]}, {"id": "desktop-no-board", "condition": "On desktop, no micro:bit USB drive has been detected (`No micro:bit is plugged in.` prints to the console and the call returns nothing).", "channel": "device", "checks": ["microbit.flash.desktop-no-board"]}, {"id": "invalid-hex-image", "condition": "On Android/Compy, the Intel HEX file is damaged, cut short, universal-format, empty, too small, out of nRF52833 flash bounds, or targets the interface chip.", "channel": "device", "checks": ["microbit.flash.invalid-hex"]}]}
 ---Flash an Intel HEX firmware image string to the connected micro:bit.
 ---On Android/Compy, validates and re-encodes the image asynchronously over
----USB CMSIS-DAP, returning immediately (`true`) while progress and outcomes
----print to the console and optional `on` callbacks fire. On desktop, copies
----the image to the detected micro:bit mass-storage drive (`microbit.hex`) and
----ignores `on`.
+---USB CMSIS-DAP, returning `true` immediately while progress and outcomes
+---print to the console and optional `on` callbacks fire, or returning
+---`nil, err` on refusal. On desktop, ignores `on` and copies the image to the
+---detected micro:bit mass-storage drive (`microbit.hex`), returning `true` on
+---copy, `false, err` on empty data or filesystem error, or printing
+---`No micro:bit is plugged in.` and returning nothing (`nil, nil`) when no
+---drive is detected.
 ---
 ---```lua
 ---local hexData = readFile("MICROBIT.hex")
 ---local ok, err = ubit.flash(hexData, {
 ---  sending = function() compy.audio.hyperjump() end,
 ---})
+---if not ok and err then print(err) end
 ---```
 ---@param content string Complete Intel HEX firmware file text.
 -- api.param: {"default": null}
 ---@param on? MicrobitFlashCallbacks Optional flash stage callbacks (Android/Compy only).
 ---@return boolean? ok `true` when the flash started (Android) or completed copy (desktop); `nil` or `false` on refusal.
----@return string? err Plain-text failure reason when `ok` is falsy.
+---@return string? err Plain-text failure reason when returned, or `nil` when desktop printed a missing-board refusal to the console.
 function compy.microbit.flash(content, on) end
 
 -- api: {"checks": ["microbit.detect"]}

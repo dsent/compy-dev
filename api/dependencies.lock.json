@@ -6,7 +6,7 @@
     },
     "extractor": {
       "format": "compy-api/v1",
-      "exporterSha256": "dd65512226bf2d09b89e98b6a2a4a21e0da31dd127ee4fbc52e49a5688f3a6a7"
+      "exporterSha256": "f8f0cdc8ff50b705ee2e8c462394a4a83a1dcb90c45f9bc22208c238d0620f8d"
     }
   },
   "dependencies": {
@@ -27,7 +27,7 @@
     },
     "microbit-lua": {
       "repository": "https://github.com/nagydani/microbit-lua",
-      "revision": "d35e18c6d0a7f9f91bb1be89b495f18ba27c7088",
+      "revision": "d7a3b8b2ca5f39f20b390b907593f6dd41bc0091",
       "files": {}
     }
   }

@@ -65,6 +65,7 @@ Signature blocks use `function name(arg?: Type) -> ReturnType` notation, where
 - [micro:bit Console Tools (`example.microbit.tools`)](#surface-example-microbit-tools)
   - [Runtime API](#example-microbit-tools-runtime)
 - [tixy Math Helper (`example.tixy.mathlib`)](#surface-example-tixy-mathlib)
+  - [Imported Upstream APIs](#example-tixy-mathlib-imports)
   - [Runtime API](#example-tixy-mathlib-runtime)
 - [Console Environment (`ide.console`)](#surface-ide-console)
   - [Imported Upstream APIs](#ide-console-imports)
@@ -103,7 +104,7 @@ Profiles: `microbit-v2-tpbot` (usb-prompt), `microbit-v2-tpbot-radio`
 | `lua-5.1` | `lua51.table` | `table.*` | [Upstream docs](https://www.lua.org/manual/5.1/manual.html#5.5) — Board Lua 5.1 table library. |
 | `lua-5.1` | `lua51.string` | `string.*` | [Upstream docs](https://www.lua.org/manual/5.1/manual.html#5.4) — Board Lua 5.1 string library. |
 | `lua-5.1` | `lua51.math` | `math.*` | [Upstream docs](https://www.lua.org/manual/5.1/manual.html#5.6) — Board Lua 5.1 math library (32-bit float numbers). |
-| `microbit-lua` | `board.prompt` | `connect`, `eventreceived`, `gesture`, `io`, `listen`, `microbit`, `module`, `package`, `print`, `require`, `microbit.*`, `microbit.accelerometer.*`, `microbit.audio.*`, `microbit.display.*`, `microbit.io.*`, `microbit.radio.*`, `microbit.serial.*` | [Upstream docs](https://github.com/nagydani/microbit-lua) — Base micro:bit V2 startup script prompt globals and pre-required CODAL modules shared by tpbot.lua and tpbot-radio.lua. |
+| `microbit-lua` | `board.prompt` | `activeSession`, `connect`, `eventreceived`, `gesture`, `io`, `listen`, `microbit`, `module`, `package`, `print`, `require`, `microbit.*`, `microbit.accelerometer.*`, `microbit.audio.*`, `microbit.display.*`, `microbit.io.*`, `microbit.radio.*`, `microbit.serial.*` | [Upstream docs](https://github.com/nagydani/microbit-lua) — Base micro:bit V2 startup script prompt globals and pre-required CODAL modules shared by tpbot.lua and tpbot-radio.lua. |
 | `microbit-lua` | `board.tpbot` | `tpbot`, `tpbot.*` | [Upstream docs](https://github.com/nagydani/microbit-lua) — TPBot Classic driver pre-required at boot by both tpbot.lua and tpbot-radio.lua. |
 | `microbit-lua` | `board.tpbot2` | `tpbot2`, `tpbot2.*` | [Upstream docs](https://github.com/nagydani/microbit-lua) — TPBot Edu driver pre-required at boot by both tpbot.lua and tpbot-radio.lua. |
 
@@ -293,17 +294,17 @@ function turn(hours: number)
 
 Spin a TPBot Edu in place by `hours` clock-face hours (`30` degrees per hour),
 taking the shorter way round, and wait until the turn finishes. Runs on the
-micro:bit V2 board after uploading `tpbot.lua` or `tpbot-radio.lua`. Positive
-values in `(0, 6]` turn clockwise (right), so `turn(3)` turns 90 degrees right
-(`-90` degrees on `tpbot2.turn`); negative values or values in `(6, 12)` turn
-counterclockwise (left).
+micro:bit V2 board after uploading `tpbot.lua` or `tpbot-radio.lua`.
 
-Wraps `hours` modulo `12` into `(-6, 6]` and returns immediately without probing
-the robot if the resulting turn is smaller than `5` degrees. During the turn,
-lights the headlights green `(0, 255, 0)`, polls `tpbot2.busy()` every `20` ms,
-and turns the headlights off `(0, 0, 0)` when done. On error, attempts to stop
-the wheels and turn the headlights off before re-raising. Ctrl+C does not cancel
-a turn in progress; a hardware reset bypasses cleanup.
+Wraps `hours` modulo `12` into `(-6, 6]`: values with `hours % 12` in `(0, 6]`
+turn clockwise (right, so `turn(3)` turns 90 degrees right and `turn(-6)` turns
+180 degrees right); values with `hours % 12` in `(6, 12)` (such as `-3` or `9`)
+turn counterclockwise (left). Returns immediately without probing the robot if
+the resulting turn is smaller than `5` degrees. During the turn, lights the
+headlights green `(0, 255, 0)`, polls `tpbot2.busy()` every `20` ms, and turns
+the headlights off `(0, 0, 0)` when done. On error, attempts to stop the wheels
+and turn the headlights off before re-raising. Ctrl+C does not cancel a turn in
+progress; a hardware reset bypasses cleanup.
 
 ```lua
 turn(3)  -- 90 degrees right
@@ -322,6 +323,7 @@ Failures:
 | --- | --- | --- | --- |
 | `robot-no-answer` | `raises` | No TPBot answers on I2C. | exact message below |
 | `classic-not-supported` | `raises` | The connected robot is a TPBot Classic rather than a TPBot Edu. | exact message below |
+| `invalid-hours` | `raises` | `hours` is `nan` or `inf`. | message: `out of range` |
 
 Exact message for `robot-no-answer`:
 
@@ -558,8 +560,9 @@ Failures:
 function hex.version(blocks: HexBlock[]) -> version: string?
 ```
 
-Read the embedded `"microbit-lua firmware <version>"` NUL-terminated string from
-`blocks`, or return `nil` if the image carries no version marker.
+Read the NUL-terminated firmware version string following the
+`"microbit-lua firmware "` marker inside `blocks` (prefix stripped), or return
+`nil` if the image carries no version marker.
 
 ```lua
 local ver = hex.version(blocks)
@@ -576,7 +579,7 @@ Returns:
 
 | Position | Name | Type | Description |
 | --- | --- | --- | --- |
-| 1 | `version` | `string?` | Firmware version string, or `nil` if absent. |
+| 1 | `version` | `string?` | Firmware version text after `"microbit-lua firmware "`, or `nil` if absent. |
 
 <a id="example-microbit-hex-module-hex-write"></a>
 
@@ -644,9 +647,9 @@ Fields:
 
 ## micro:bit Console Tools (`example.microbit.tools`)
 
-Open the `microbit` project. At the Compy console, enter `require("tools")`,
-then `help()` to list the commands for sending a program to your board or
-working with firmware files.
+Open the `microbit` project. At the Compy console, enter `require("tools")` to
+enable console serial echo (`compy.serial.setEcho()`), print `help()`, and add
+the commands for sending a program to your board or working with firmware files.
 
 Available via global environment (`_G`, after loading `tools`).
 
@@ -695,9 +698,11 @@ function exec(filename: string)
 ```
 
 Send a project file to the connected micro:bit line by line, wrapped as a single
-Lua chunk executed under `pcall` on the board. Hides the file's echoed source
-lines while displaying the board's printed output and final completion or error
-status.
+Lua chunk executed under `pcall` on the board. Runs asynchronously by
+temporarily taking over `compy.serial.bytesreceived`, `compy.serial.update`,
+`compy.serial.disconnected`, and `love.quit`, restoring them and re-enabling
+echo when done. Hides the file's echoed source lines while displaying the
+board's printed output and final completion or error status.
 
 ```lua
 exec("demo.lua")
@@ -713,8 +718,8 @@ Failures:
 
 | ID | Channel | Condition | Detail |
 | --- | --- | --- | --- |
-| `not-connected-or-busy` | `device` | No micro:bit is connected, a flash is in progress, or `filename` is missing/invalid. | — |
-| `board-timeout-or-error` | `device` | Board stops answering, corrupts echo, or reports a compile/runtime error. | — |
+| `not-connected-or-busy` | `device` | No micro:bit is connected, another `send`/`exec` or flash is already active, or `filename` is missing/invalid. | — |
+| `board-timeout-or-error` | `device` | Board stops answering, is unplugged, corrupts echo, or reports a compile/runtime error. | — |
 
 <a id="example-microbit-tools-global-extract"></a>
 
@@ -803,7 +808,8 @@ function resetSerial()
 
 Restart the connected micro:bit via `compy.serial.reset()`, stopping any
 in-flight `send` or `exec`, re-enabling console serial echo so the board's
-greeting appears, and printing recovery instructions if no greeting arrives.
+greeting appears, and printing recovery instructions if the reset fails or no
+greeting arrives.
 
 ```lua
 resetSerial()
@@ -814,6 +820,7 @@ Failures:
 | ID | Channel | Condition | Detail |
 | --- | --- | --- | --- |
 | `not-connected-or-flashing` | `device` | No micro:bit is connected or a flash is currently in progress. | — |
+| `reset-failed` | `device` | `compy.serial.reset()` fails to send the USB break pulse (prints manual reset-button instructions). | — |
 
 <a id="example-microbit-tools-global-send"></a>
 
@@ -825,8 +832,10 @@ function send(filename: string)
 
 Send a project file to the connected micro:bit over USB serial one line at a
 time, as if typed at the board's Lua prompt, waiting for each prompt and showing
-the board's echo and output as they arrive. Refusals print plain recovery
-instructions in the console.
+the board's echo and output as they arrive. Runs asynchronously by temporarily
+taking over `compy.serial.bytesreceived`, `compy.serial.update`,
+`compy.serial.disconnected`, and `love.quit`, restoring them when done. Refusals
+and transfer timeouts print plain recovery instructions in the console.
 
 ```lua
 send("blink.lua")
@@ -842,7 +851,8 @@ Failures:
 
 | ID | Channel | Condition | Detail |
 | --- | --- | --- | --- |
-| `not-connected-or-busy` | `device` | No micro:bit is connected, a flash is in progress, or `filename` is missing/invalid. | — |
+| `not-connected-or-busy` | `device` | No micro:bit is connected, another `send`/`exec` or flash is already active, or `filename` is missing/invalid. | — |
+| `board-timeout-or-unplugged` | `device` | The board does not accept a line within 60 seconds, a running line does not return to a prompt within 60 seconds, or the board is unplugged mid-transfer. | — |
 
 <a id="example-microbit-tools-global-upload"></a>
 
@@ -886,6 +896,15 @@ In the `tixy` project, `require("mathlib")` makes `hypot` and the names from
 Available via global environment (`_G`, after loading `mathlib`).
 
 Profiles: `android-default`, `desktop-default`.
+
+<a id="example-tixy-mathlib-imports"></a>
+
+### Imported Upstream APIs
+
+| Dependency | Surface | Exposed Globals / Modules | Reference |
+| --- | --- | --- | --- |
+| `lua-5.1` | `lua51.math` | `abs`, `acos`, `asin`, `atan`, `atan2`, `ceil`, `cos`, `cosh`, `deg`, `exp`, `floor`, `fmod`, `frexp`, `huge`, `ldexp`, `log`, `log10`, `max`, `min`, `modf`, `pi`, `pow`, `rad`, `random`, `randomseed`, `sin`, `sinh`, `sqrt`, `tan`, `tanh` | [Upstream docs](https://www.lua.org/manual/5.1/manual.html#5.6) — mathlib.lua copies every key of math (these Lua 5.1 math functions/constants plus Compy's math.intDiv) into _G with their standard contracts unchanged. |
+| `luajit-2.1` | `luajit.bit` | `arshift`, `band`, `bnot`, `bor`, `bswap`, `bxor`, `lshift`, `rol`, `ror`, `rshift`, `tobit`, `tohex` | [Upstream docs](https://bitop.luajit.org/api.html) — mathlib.lua copies every key of require("bit") into _G with standard LuaJIT BitOp contracts unchanged. |
 
 <a id="example-tixy-mathlib-runtime"></a>
 
@@ -1047,7 +1066,7 @@ an error.
 #### `compy.answered`
 
 ```text
-function compy.answered(answer?: string?)
+function compy.answered(answer?: string)
 ```
 
 Called when a question opened by `compy.ask` finishes. Receives the submitted
@@ -1059,7 +1078,7 @@ Parameters:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `answer?` | `string?` | — | — |
+| `answer?` | `string` | — | — |
 
 Initial value: `nil`.
 
@@ -1068,7 +1087,7 @@ Initial value: `nil`.
 #### `compy.ask`
 
 ```text
-function compy.ask(prompt?: string, highlighter?: InputHighlighter, text?: string | string[], cursor?: InputCursor)
+function compy.ask(prompt?: string | false, highlighter?: InputHighlighter | false, text?: string | string[], cursor?: InputCursor)
 ```
 
 Show a one-shot input prompt using the simple API. Saves the current widget
@@ -1077,10 +1096,10 @@ and shows the widget. Pressing Enter restores settings and calls
 `compy.answered(text)`; pressing Escape restores settings and calls
 `compy.answered(nil)`.
 
-All parameters are optional: omitting `prompt` keeps the default status-line
-label, omitting `highlighter` displays uncolored text, omitting `text` leaves
-any existing draft intact (pass `""` to start empty), and omitting `cursor`
-keeps the default end-of-text caret position.
+All parameters are optional: omitting `prompt` or `highlighter` keeps any
+previously configured widget setting (pass `false` to clear or restore the
+default), omitting `text` leaves any existing draft intact (pass `""` to start
+empty), and omitting `cursor` keeps the default end-of-text caret position.
 
 Raises if the program has already installed `compy.input.hooks.keypressed` or
 `love.keypressed` (use `compy.input.show` when combining text entry with custom
@@ -1097,8 +1116,8 @@ Parameters:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `prompt?` | `string` | — | Prompt label shown in the widget status line. |
-| `highlighter?` | `InputHighlighter` | — | Syntax highlighter function for the draft. |
+| `prompt?` | `string \| false` | — | Prompt label shown in the widget status line (`false` restores the default). |
+| `highlighter?` | `InputHighlighter \| false` | — | Syntax highlighter function for the draft (`false` clears highlighting). |
 | `text?` | `string \| string[]` | — | Initial draft text. |
 | `cursor?` | `InputCursor` | — | Initial 1-based `{ line, col }` caret position. |
 
@@ -1705,7 +1724,7 @@ Returns:
 
 #### `compy.color`
 
-Indexed collection: `[integer] -> ColorRGBA?`.
+Indexed collection: `[integer] -> ColorRGBA`.
 
 ```text
 compy.color: CompyColorNamespace
@@ -2466,7 +2485,8 @@ walkthrough examples, see `doc/input_api.md`.
 
 Event dispatch order for every channel in `InputEventName`:
 
-1. Platform keys (such as Ctrl+C, F12, and Ctrl+Escape) run first.
+1. Platform keys (such as Ctrl+T, Ctrl+Q, Ctrl+R, Ctrl+Escape, F12, and
+   Ctrl+Pause) run first.
 2. `compy.input.shortcuts.<event>[combo]` runs next; exact combos take
    precedence over modifier wildcards (`"alt+*"`, `"ctrl+*"`). Combo keys are
    case-insensitive and normalize to `ctrl`, `alt`, `shift`, trigger order;
@@ -2499,10 +2519,11 @@ Pass `false` for any project-owned key in `show`, `configure`, or
 #### `compy.input.callbacks`
 
 ```text
-compy.input.callbacks: InputCallbacks
+compy.input.callbacks: InputCallbacks?
 ```
 
-Live widget callback table for the current run.
+Live widget callback table for the active project run, or `nil` when no project
+run is active (such as at an idle console).
 
 <a id="ide-console-global-compy-input-clear"></a>
 
@@ -2567,7 +2588,7 @@ propagation.
 #### `compy.input.fn.ignoreRepeat`
 
 ```text
-function compy.input.fn.ignoreRepeat(fn: fun(key: string, scancode: string, isrepeat: boolean): boolean??) -> wrapped: fun(key: string, scancode: string, isrepeat: boolean): boolean??
+function compy.input.fn.ignoreRepeat(fn: fun(key: string, scancode: string, isrepeat: boolean): boolean?) -> wrapped: fun(key: string, scancode: string, isrepeat: boolean): boolean?
 ```
 
 Wrap a `keypressed` handler so OS key repeats (`isrepeat == true`) are skipped
@@ -2583,13 +2604,13 @@ Parameters:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `fn` | `fun(key: string, scancode: string, isrepeat: boolean): boolean??` | — | Keypress handler to wrap. |
+| `fn` | `fun(key: string, scancode: string, isrepeat: boolean): boolean?` | — | Keypress handler to wrap. |
 
 Returns:
 
 | Position | Name | Type | Description |
 | --- | --- | --- | --- |
-| 1 | `wrapped` | `fun(key: string, scancode: string, isrepeat: boolean): boolean??` | Handler that ignores repeats. |
+| 1 | `wrapped` | `fun(key: string, scancode: string, isrepeat: boolean): boolean?` | Handler that ignores repeats. |
 
 <a id="ide-console-global-compy-input-fn-siderun"></a>
 
@@ -2772,14 +2793,16 @@ Failures:
 #### `compy.input.setText`
 
 ```text
-function compy.input.setText(text: string | string[], keepCursor?: boolean)
+function compy.input.setText(text?: string | string[] | false, keepCursor?: boolean)
 ```
 
 Replace the visible input widget's draft text. Accepts a single string or a
 dense array of line strings (embedded newlines always split into lines). Moves
 the cursor to the end unless `keepCursor` is truthy (which clamps the existing
-cursor into the new text). Logs a warning and does nothing while the widget is
-hidden.
+cursor into the new text). Passing `nil` or `false` keeps the text and still
+applies the cursor rule. Every call on a visible widget clears its selection and
+edit history, even when the text stays unchanged. Logs a warning and does
+nothing while hidden.
 
 ```lua
 compy.input.setText("hello")
@@ -2790,14 +2813,14 @@ Parameters:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `text` | `string \| string[]` | — | New draft text. |
+| `text?` | `string \| string[] \| false` | `nil` | New draft text, or `nil`/`false` to keep the current text. |
 | `keepCursor?` | `boolean` | `false` | When truthy, keep and clamp the current cursor position instead of moving to the end. |
 
 Failures:
 
 | ID | Channel | Condition | Detail |
 | --- | --- | --- | --- |
-| `invalid-text` | `raises` | `text` is not a string, `false`, `nil`, or a dense array of strings. | — |
+| `invalid-text` | `raises` | The widget is visible and `text` is not a string, `false`, `nil`, or a dense array of strings. | — |
 
 <a id="ide-console-global-compy-input-shortcuts"></a>
 
@@ -3244,15 +3267,19 @@ function compy.microbit.flash(content: string, on?: MicrobitFlashCallbacks) -> o
 
 Flash an Intel HEX firmware image string to the connected micro:bit. On
 Android/Compy, validates and re-encodes the image asynchronously over USB
-CMSIS-DAP, returning immediately (`true`) while progress and outcomes print to
-the console and optional `on` callbacks fire. On desktop, copies the image to
-the detected micro:bit mass-storage drive (`microbit.hex`) and ignores `on`.
+CMSIS-DAP, returning `true` immediately while progress and outcomes print to the
+console and optional `on` callbacks fire, or returning `nil, err` on refusal. On
+desktop, ignores `on` and copies the image to the detected micro:bit
+mass-storage drive (`microbit.hex`), returning `true` on copy, `false, err` on
+empty data or filesystem error, or printing `No micro:bit is plugged in.` and
+returning nothing (`nil, nil`) when no drive is detected.
 
 ```lua
 local hexData = readFile("MICROBIT.hex")
 local ok, err = ubit.flash(hexData, {
  sending = function() compy.audio.hyperjump() end,
 })
+if not ok and err then print(err) end
 ```
 
 Parameters:
@@ -3267,13 +3294,14 @@ Returns:
 | Position | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `ok` | `boolean?` | `true` when the flash started (Android) or completed copy (desktop); `nil` or `false` on refusal. |
-| 2 | `err` | `string?` | Plain-text failure reason when `ok` is falsy. |
+| 2 | `err` | `string?` | Plain-text failure reason when returned, or `nil` when desktop printed a missing-board refusal to the console. |
 
 Failures:
 
 | ID | Channel | Condition | Detail |
 | --- | --- | --- | --- |
-| `no-board-or-empty-data` | `returns` | No micro:bit is connected/detected, `content` is not a non-empty string, a flash is already running, or the board cannot be flashed. | — |
+| `refused-return` | `returns` | On Android/Compy, no micro:bit is connected, `content` is not a non-empty string, a flash is already running, or CMSIS-DAP cannot open; on desktop, `content` is empty or writing/renaming `microbit.hex` fails. | — |
+| `desktop-no-board` | `device` | On desktop, no micro:bit USB drive has been detected (`No micro:bit is plugged in.` prints to the console and the call returns nothing). | — |
 | `invalid-hex-image` | `device` | On Android/Compy, the Intel HEX file is damaged, cut short, universal-format, empty, too small, out of nRF52833 flash bounds, or targets the interface chip. | — |
 
 <a id="ide-console-global-compy-screen"></a>
@@ -3378,8 +3406,9 @@ Failures:
 USB serial communication with a connected micro:bit board. The `compy.serial`
 table refuses assignment to unknown keys on the assigning line. On Android
 Compies, connects to a plugged-in micro:bit over USB CDC-ACM; on desktop builds
-without a USB serial backend, `isConnected()` is `false` and `send`/`reset`
-return `nil, "no device connected"`.
+without a USB serial backend, `isConnected()` is `false`. On those desktop
+builds, `send` returns `nil, "no device connected"` and `reset` returns
+`nil, "no serial on this platform"`.
 
 Event delivery order per frame: raw chunks fire `bytesreceived` first, then any
 lines completed by those chunks fire `linereceived`, and finally `update(dt)`
@@ -3784,8 +3813,10 @@ function edit(name?: string)
 
 Open a project file in the block editor. With no filename, `edit()` opens
 `main.lua`. If you give a new filename, Compy creates the file when you first
-save it. Opening the editor stops an idle or paused program and ends the calling
-line. Calls from a running main loop or from `love.quit` have no effect.
+save it. When an idle or paused program is live, opening the editor stops it and
+ends the calling line; from an idle console with no live program, `edit()`
+returns normally. Calls from a running main loop or from `love.quit` have no
+effect.
 
 ```lua
 edit()
@@ -3998,7 +4029,7 @@ Returns:
 #### `load`
 
 ```text
-function load(chunk: string | fun(): string??, chunkname?: string, mode?: "b" | "t" | "bt", env?: table) -> fn: function?, message: string?
+function load(chunk: string | (fun(): string?), chunkname?: string, mode?: "b" | "t" | "bt", env?: table) -> fn: function?, message: string?
 ```
 
 Compile a Lua string or reader function into a chunk bound to the program's
@@ -4014,7 +4045,7 @@ Parameters:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `chunk` | `string \| fun(): string??` | — | Source string or reader function yielding chunks. |
+| `chunk` | `string \| (fun(): string?)` | — | Source string or reader function yielding chunks. |
 | `chunkname?` | `string` | — | Optional chunk name for diagnostics. |
 | `mode?` | `"b" \| "t" \| "bt"` | `"bt"` | Chunk mode (`"b"` binary, `"t"` text, `"bt"` both). |
 | `env?` | `table` | — | Optional environment table; defaults to the program's environment. |
@@ -4560,7 +4591,7 @@ Returns:
 
 | Position | Name | Type | Description |
 | --- | --- | --- | --- |
-| 1 | `coloring` | `SyntaxColoring` | Per-line syntax color table for the widget. |
+| 1 | `coloring` | `SyntaxColoring` | Per-line table of `0..63` palette indices for the widget. |
 
 <a id="ide-console-global-luasyntaxvalidator"></a>
 
@@ -5279,9 +5310,10 @@ Returns:
 function string.usub(s: string, i?: integer, j?: integer) -> sub: string
 ```
 
-Return a substring of UTF-8 string `s` from character index `i` to `j` (1-based,
-inclusive), supporting negative indices counted from the end like `string.sub`.
-Returns `""` when `s` is invalid UTF-8 or the resolved range is empty.
+Return a substring of valid UTF-8 string `s` from character index `i` to `j`
+(1-based, inclusive), supporting negative indices counted from the end like
+`string.sub`. Requires valid UTF-8 input; returns `""` when the resolved range
+is empty.
 
 ```lua
 print(string.usub("привет", 2, 4)) -- "рив"
@@ -5291,7 +5323,7 @@ Parameters:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `s` | `string` | — | UTF-8 string. |
+| `s` | `string` | — | Valid UTF-8 string. |
 | `i?` | `integer` | `1` | 1-based start character index (defaults to `1`). |
 | `j?` | `integer` | `-1` | 1-based end character index (defaults to `-1`, end of string). |
 
@@ -5336,7 +5368,7 @@ Returns:
 #### `table.clone`
 
 ```text
-function table.clone(obj: T, seen?: table, omit?: table<any, boolean>) -> copy: T
+function table.clone<T>(obj: T, seen?: table, omit?: table<any, boolean>) -> copy: T
 ```
 
 Return a deep copy of `obj`, preserving metatables and cyclic table references.
@@ -5395,7 +5427,7 @@ Returns:
 #### `table.fill`
 
 ```text
-function table.fill(n: integer, f: fun(): V) -> list: V[]
+function table.fill<V>(n: integer, f: fun(): V) -> list: V[]
 ```
 
 Create an array of `n` elements by calling `f()` once for each position `1..n`.
@@ -5422,7 +5454,7 @@ Returns:
 #### `table.filterArray`
 
 ```text
-function table.filterArray(t: V[], pred: fun(v: V): boolean) -> filtered: V[]
+function table.filterArray<V>(t: V[], pred: fun(v: V): boolean) -> filtered: V[]
 ```
 
 Return a dense array of elements from `t` (iterated via `ipairs`) for which
@@ -5478,7 +5510,7 @@ Returns:
 #### `table.findBy`
 
 ```text
-function table.findBy(t: table<K, V>, pred: fun(v: V): boolean) -> key: K?
+function table.findBy<K, V>(t: table<K, V>, pred: fun(v: V): boolean) -> key: K?
 ```
 
 Return the key or index of the first entry in `t` (searched via `pairs`) for
@@ -5506,7 +5538,7 @@ Returns:
 #### `table.findByV`
 
 ```text
-function table.findByV(t: table<any, V>, pred: fun(v: V): boolean) -> value: V?
+function table.findByV<V>(t: table<any, V>, pred: fun(v: V): boolean) -> value: V?
 ```
 
 Return the first value in `t` (searched via `pairs`) for which `pred(v)` returns
@@ -5534,7 +5566,7 @@ Returns:
 #### `table.imap`
 
 ```text
-function table.imap(t: V[], f: fun(v: V, i: integer): R) -> mapped: R[]
+function table.imap<V, R>(t: V[], f: fun(v: V, i: integer): R) -> mapped: R[]
 ```
 
 Return a new array with `f(v, i)` applied to each sequential element of `t`
@@ -5616,7 +5648,7 @@ Returns:
 #### `table.map`
 
 ```text
-function table.map(t: table<K, V>, f: fun(v: V): R) -> mapped: table<K, R>
+function table.map<K, V, R>(t: table<K, V>, f: fun(v: V): R) -> mapped: table<K, R>
 ```
 
 Return a new table with `f(v)` applied to every value in `t`, keeping the same
@@ -5644,11 +5676,12 @@ Returns:
 #### `table.minBy`
 
 ```text
-function table.minBy(t: V[], select: fun(v: V): number) -> best: V?
+function table.minBy<V>(t: V[], select: fun(v: V): number) -> best: V
 ```
 
 Return the element of non-empty array `t` whose score `select(elem)` is smallest
-(compared with `<`).
+(compared with `<`). Requires `#t >= 1`: calls `select(t[1])` unconditionally,
+so passing an empty array invokes `select(nil)`.
 
 ```lua
 local nearest = table.minBy(targets, function(item) return item.dist end)
@@ -5665,7 +5698,7 @@ Returns:
 
 | Position | Name | Type | Description |
 | --- | --- | --- | --- |
-| 1 | `best` | `V?` | Element with the smallest score, or `nil` when `t` is empty. |
+| 1 | `best` | `V` | Element with the smallest score. |
 
 <a id="ide-console-global-table-pack"></a>
 
@@ -5700,7 +5733,7 @@ Returns:
 #### `table.slice`
 
 ```text
-function table.slice(t: V[], first?: integer, last?: integer, step?: integer) -> sliced: V[]
+function table.slice<V>(t: V[], first?: integer, last?: integer, step?: integer) -> sliced: V[]
 ```
 
 Return a new array containing elements of `t` from index `first` to `last` with
@@ -5844,30 +5877,33 @@ Fields:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `[integer]?` | `ColorRGBA?` | — | — |
+| `[integer]?` | `ColorRGBA` | — | — |
 
 <a id="ide-console-type-inputcallbacks"></a>
 
 #### `InputCallbacks` (class)
 
-Writable callback table exposed as `compy.input.callbacks`. Content callbacks
-(`textsubmitted`, `limitreached`, `validator`, `highlighter`) may also be passed
-to `show` or `configure`. Lifecycle callbacks (`beforesubmit`, `aftersubmit`,
-`beforecancel`, `aftercancel`) are assignment-only. Assign `false` or `nil` to
-unset a callback.
+Writable callback table exposed as `compy.input.callbacks` while a project run
+is active (`nil` when no project run is active, such as at an idle console).
+Content callbacks (`textsubmitted`, `limitreached`, `validator`, `highlighter`)
+may also be passed to `show` or `configure`. Lifecycle callbacks
+(`beforesubmit`, `aftersubmit`, `beforecancel`, `aftercancel`) are
+assignment-only. `limitreached`, `aftersubmit`, and `aftercancel` start as no-op
+functions rather than `nil`; the other five start `nil`. Assign `false` or `nil`
+to unset any callback.
 
 Fields:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `textsubmitted?` | `fun(text: string) \| false` | initial: `nil` | Called after validation and submit disposal with the submitted text. |
-| `limitreached?` | `fun(dir: InputLimitDirection, scope: InputLimitScope) \| false` | initial: `nil` | Called when cursor navigation reaches a line or widget boundary. |
+| `limitreached?` | `fun(dir: InputLimitDirection, scope: InputLimitScope) \| false` | — | Called when cursor navigation reaches a line or widget boundary (starts as a no-op function). |
 | `validator?` | `InputValidator \| false` | initial: `nil` | Gates submission on non-empty input. |
 | `highlighter?` | `InputHighlighter \| false` | initial: `nil` | Colors draft lines for display only. |
-| `beforesubmit?` | `fun(text: string): boolean??` | initial: `nil` | Runs first on Enter; a truthy return vetoes submission. |
-| `aftersubmit?` | `(fun(text: string))?` | initial: `nil` | Runs last after a successful submit and disposal. |
-| `beforecancel?` | `fun(text: string): boolean??` | initial: `nil` | Runs first on Escape; a truthy return vetoes cancel disposal and `aftercancel`. |
-| `aftercancel?` | `(fun(text: string))?` | initial: `nil` | Runs after Escape disposal with the draft that was cancelled. |
+| `beforesubmit?` | `(fun(text: string): boolean?) \| false` | initial: `nil` | Runs first on Enter; a truthy return vetoes submission. |
+| `aftersubmit?` | `fun(text: string) \| false` | — | Runs last after a successful submit and disposal (starts as a no-op function). |
+| `beforecancel?` | `(fun(text: string): boolean?) \| false` | initial: `nil` | Runs first on Escape; a truthy return vetoes cancel disposal and `aftercancel`. |
+| `aftercancel?` | `fun(text: string) \| false` | — | Runs after Escape disposal with the draft that was cancelled (starts as a no-op function). |
 
 <a id="ide-console-type-inputconfigureconfig"></a>
 
@@ -5914,7 +5950,7 @@ Generic event handler assigned to `compy.input.hooks` or
 further dispatch; return `nil` or `false` to let the event fall through.
 
 ```lua
----@alias InputEventHandler fun(...: any): boolean??
+---@alias InputEventHandler fun(...: any): boolean?
 ```
 
 <a id="ide-console-type-inputeventname"></a>
@@ -5950,7 +5986,7 @@ Input event channel names accepted by `compy.input.hooks` and
 Highlighter function coloring widget lines for display only.
 
 ```lua
----@alias InputHighlighter fun(lines: string[]): SyntaxColoring??
+---@alias InputHighlighter fun(lines: string[]): SyntaxColoring?
 ```
 
 <a id="ide-console-type-inputhooks"></a>
@@ -5966,18 +6002,18 @@ Fields:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `keypressed?` | `fun(key: string, scancode: string, isrepeat: boolean): boolean??` | initial: `nil` | — |
-| `keyreleased?` | `fun(key: string, scancode: string): boolean??` | initial: `nil` | — |
-| `textinput?` | `fun(text: string): boolean??` | initial: `nil` | — |
-| `mousepressed?` | `fun(x: number, y: number, button: integer, istouch: boolean, presses: integer): boolean??` | initial: `nil` | — |
-| `mousereleased?` | `fun(x: number, y: number, button: integer, istouch: boolean, presses: integer): boolean??` | initial: `nil` | — |
-| `mousemoved?` | `fun(x: number, y: number, dx: number, dy: number, istouch: boolean): boolean??` | initial: `nil` | — |
-| `wheelmoved?` | `fun(x: number, y: number): boolean??` | initial: `nil` | — |
-| `touchpressed?` | `fun(id: lightuserdata, x: number, y: number, dx: number, dy: number, pressure: number): boolean??` | initial: `nil` | — |
-| `touchreleased?` | `fun(id: lightuserdata, x: number, y: number, dx: number, dy: number, pressure: number): boolean??` | initial: `nil` | — |
-| `touchmoved?` | `fun(id: lightuserdata, x: number, y: number, dx: number, dy: number, pressure: number): boolean??` | initial: `nil` | — |
-| `singleclick?` | `fun(x: number, y: number): boolean??` | initial: `nil` | — |
-| `doubleclick?` | `fun(x: number, y: number): boolean??` | initial: `nil` | — |
+| `keypressed?` | `fun(key: string, scancode: string, isrepeat: boolean): boolean?` | initial: `nil` | — |
+| `keyreleased?` | `fun(key: string, scancode: string): boolean?` | initial: `nil` | — |
+| `textinput?` | `fun(text: string): boolean?` | initial: `nil` | — |
+| `mousepressed?` | `fun(x: number, y: number, button: integer, istouch: boolean, presses: integer): boolean?` | initial: `nil` | — |
+| `mousereleased?` | `fun(x: number, y: number, button: integer, istouch: boolean, presses: integer): boolean?` | initial: `nil` | — |
+| `mousemoved?` | `fun(x: number, y: number, dx: number, dy: number, istouch: boolean): boolean?` | initial: `nil` | — |
+| `wheelmoved?` | `fun(x: number, y: number): boolean?` | initial: `nil` | — |
+| `touchpressed?` | `fun(id: lightuserdata, x: number, y: number, dx: number, dy: number, pressure: number): boolean?` | initial: `nil` | — |
+| `touchreleased?` | `fun(id: lightuserdata, x: number, y: number, dx: number, dy: number, pressure: number): boolean?` | initial: `nil` | — |
+| `touchmoved?` | `fun(id: lightuserdata, x: number, y: number, dx: number, dy: number, pressure: number): boolean?` | initial: `nil` | — |
+| `singleclick?` | `fun(x: number, y: number): boolean?` | initial: `nil` | — |
+| `doubleclick?` | `fun(x: number, y: number): boolean?` | initial: `nil` | — |
 
 <a id="ide-console-type-inputlimitdirection"></a>
 
@@ -6077,7 +6113,7 @@ Whole-widget validator gating submission. Returns `true` to accept, or
 intact.
 
 ```lua
----@alias InputValidator fun(lines: string[]): boolean, ValidationError[]??
+---@alias InputValidator fun(lines: string[]): boolean, ValidationError[]?
 ```
 
 <a id="ide-console-type-linefilter"></a>
@@ -6090,7 +6126,7 @@ column) to point at the offending character. `lineValidators` supplies the line
 number.
 
 ```lua
----@alias LineFilter fun(line: string): boolean, string??, integer??
+---@alias LineFilter fun(line: string): boolean, string?, integer?
 ```
 
 <a id="ide-console-type-microbitflashcallbacks"></a>
@@ -6212,10 +6248,13 @@ Fields:
 
 #### `SyntaxColoring` (alias)
 
-Per-line, per-character color map returned by a widget highlighter.
+Per-line, per-character palette index map returned by a widget highlighter. Each
+entry `coloring[line][col]` is a `0..63` palette index (such as `pal.red` or
+`pal.blue + pal.bright`), looked up in `compy.color` (`pal`); omitted entries
+fall back to the widget's foreground color.
 
 ```lua
----@alias SyntaxColoring ColorRGBA[][]
+---@alias SyntaxColoring integer[][]
 ```
 
 <a id="ide-console-type-validationerror"></a>
@@ -6228,7 +6267,7 @@ Fields:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `msg` | `string` | — | Human-readable explanation shown in the notice band. |
+| `msg` | `string` | — | Human-readable explanation shown in the widget's error area. |
 | `c?` | `integer` | `1` | 1-based offending character column. |
 | `l?` | `integer` | `1` | 1-based offending line number. |
 
@@ -6261,7 +6300,7 @@ Profiles: `android-default`, `desktop-default` (desktop-drive-flash), `web-demo`
 | `lua-5.1` | `lua51.debug` | `debug.*` | [Upstream docs](https://www.lua.org/manual/5.1/manual.html#5.9) — Standard Lua 5.1 debug library (distinct from the IDE-private Debug table). |
 | `luajit-2.1` | `luajit.bit` | `bit.*` | [Upstream docs](https://bitop.luajit.org/api.html) — LuaJIT BitOp library (on web builds, require("bit") falls back to a pure-Lua compatible module). |
 | `luajit-2.1` | `luajit.jit` | `jit.*` | [Upstream docs](https://luajit.org/ext_jit.html) — LuaJIT jit control library (present on LuaJIT profiles). |
-| `love-11.5` | `love115.callbacks` | `love.*` | [Upstream docs](https://love2d.org/wiki/Category:Callbacks) — Compy dispatches love.update, love.draw, love.quit (non-vetoable stop hook), key/text/mouse/wheel/touch events, and Compy's love.singleclick and love.doubleclick. love.load, love.focus, and love.resize are not dispatched to user projects. |
+| `love-11.5` | `love115.callbacks` | `love.*` | [Upstream docs](https://love2d.org/wiki/Category:Callbacks) — Compy dispatches love.update, love.draw, love.quit (non-vetoable stop hook), key/text/mouse/wheel/touch events, and Compy's love.singleclick and love.doubleclick. Other LÖVE callbacks (such as love.load, love.focus, love.resize, love.visible, love.mousefocus, love.filedropped, and love.textedited) are not dispatched to user projects. |
 | `love-11.5` | `love115.graphics` | `love.graphics.*` | [Upstream docs](https://love2d.org/wiki/love.graphics) — Wrapped so screen drawing targets the program's offscreen picture canvas and marks the picture drawn; aliased as gfx. |
 | `love-11.5` | `love115.event` | `love.event.*` | [Upstream docs](https://love2d.org/wiki/love.event) — love.event.quit and love.event.push tag quit events internally for IDE/Android lifecycle separation. |
 | `love-11.5` | `love115.audio` | `love.audio.*` | [Upstream docs](https://love2d.org/wiki/love.audio) — Standard LÖVE 11.5 audio module. |
@@ -6359,7 +6398,7 @@ an error.
 #### `compy.answered`
 
 ```text
-function compy.answered(answer?: string?)
+function compy.answered(answer?: string)
 ```
 
 Called when a question opened by `compy.ask` finishes. Receives the submitted
@@ -6371,7 +6410,7 @@ Parameters:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `answer?` | `string?` | — | — |
+| `answer?` | `string` | — | — |
 
 Initial value: `nil`.
 
@@ -6380,7 +6419,7 @@ Initial value: `nil`.
 #### `compy.ask`
 
 ```text
-function compy.ask(prompt?: string, highlighter?: InputHighlighter, text?: string | string[], cursor?: InputCursor)
+function compy.ask(prompt?: string | false, highlighter?: InputHighlighter | false, text?: string | string[], cursor?: InputCursor)
 ```
 
 Show a one-shot input prompt using the simple API. Saves the current widget
@@ -6389,10 +6428,10 @@ and shows the widget. Pressing Enter restores settings and calls
 `compy.answered(text)`; pressing Escape restores settings and calls
 `compy.answered(nil)`.
 
-All parameters are optional: omitting `prompt` keeps the default status-line
-label, omitting `highlighter` displays uncolored text, omitting `text` leaves
-any existing draft intact (pass `""` to start empty), and omitting `cursor`
-keeps the default end-of-text caret position.
+All parameters are optional: omitting `prompt` or `highlighter` keeps any
+previously configured widget setting (pass `false` to clear or restore the
+default), omitting `text` leaves any existing draft intact (pass `""` to start
+empty), and omitting `cursor` keeps the default end-of-text caret position.
 
 Raises if the program has already installed `compy.input.hooks.keypressed` or
 `love.keypressed` (use `compy.input.show` when combining text entry with custom
@@ -6409,8 +6448,8 @@ Parameters:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `prompt?` | `string` | — | Prompt label shown in the widget status line. |
-| `highlighter?` | `InputHighlighter` | — | Syntax highlighter function for the draft. |
+| `prompt?` | `string \| false` | — | Prompt label shown in the widget status line (`false` restores the default). |
+| `highlighter?` | `InputHighlighter \| false` | — | Syntax highlighter function for the draft (`false` clears highlighting). |
 | `text?` | `string \| string[]` | — | Initial draft text. |
 | `cursor?` | `InputCursor` | — | Initial 1-based `{ line, col }` caret position. |
 
@@ -7017,7 +7056,7 @@ Returns:
 
 #### `compy.color`
 
-Indexed collection: `[integer] -> ColorRGBA?`.
+Indexed collection: `[integer] -> ColorRGBA`.
 
 ```text
 compy.color: CompyColorNamespace
@@ -7778,7 +7817,8 @@ walkthrough examples, see `doc/input_api.md`.
 
 Event dispatch order for every channel in `InputEventName`:
 
-1. Platform keys (such as Ctrl+C, F12, and Ctrl+Escape) run first.
+1. Platform keys (such as Ctrl+T, Ctrl+Q, Ctrl+R, Ctrl+Escape, F12, and
+   Ctrl+Pause) run first.
 2. `compy.input.shortcuts.<event>[combo]` runs next; exact combos take
    precedence over modifier wildcards (`"alt+*"`, `"ctrl+*"`). Combo keys are
    case-insensitive and normalize to `ctrl`, `alt`, `shift`, trigger order;
@@ -7811,10 +7851,11 @@ Pass `false` for any project-owned key in `show`, `configure`, or
 #### `compy.input.callbacks`
 
 ```text
-compy.input.callbacks: InputCallbacks
+compy.input.callbacks: InputCallbacks?
 ```
 
-Live widget callback table for the current run.
+Live widget callback table for the active project run, or `nil` when no project
+run is active (such as at an idle console).
 
 <a id="ide-project-global-compy-input-clear"></a>
 
@@ -7879,7 +7920,7 @@ propagation.
 #### `compy.input.fn.ignoreRepeat`
 
 ```text
-function compy.input.fn.ignoreRepeat(fn: fun(key: string, scancode: string, isrepeat: boolean): boolean??) -> wrapped: fun(key: string, scancode: string, isrepeat: boolean): boolean??
+function compy.input.fn.ignoreRepeat(fn: fun(key: string, scancode: string, isrepeat: boolean): boolean?) -> wrapped: fun(key: string, scancode: string, isrepeat: boolean): boolean?
 ```
 
 Wrap a `keypressed` handler so OS key repeats (`isrepeat == true`) are skipped
@@ -7895,13 +7936,13 @@ Parameters:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `fn` | `fun(key: string, scancode: string, isrepeat: boolean): boolean??` | — | Keypress handler to wrap. |
+| `fn` | `fun(key: string, scancode: string, isrepeat: boolean): boolean?` | — | Keypress handler to wrap. |
 
 Returns:
 
 | Position | Name | Type | Description |
 | --- | --- | --- | --- |
-| 1 | `wrapped` | `fun(key: string, scancode: string, isrepeat: boolean): boolean??` | Handler that ignores repeats. |
+| 1 | `wrapped` | `fun(key: string, scancode: string, isrepeat: boolean): boolean?` | Handler that ignores repeats. |
 
 <a id="ide-project-global-compy-input-fn-siderun"></a>
 
@@ -8084,14 +8125,16 @@ Failures:
 #### `compy.input.setText`
 
 ```text
-function compy.input.setText(text: string | string[], keepCursor?: boolean)
+function compy.input.setText(text?: string | string[] | false, keepCursor?: boolean)
 ```
 
 Replace the visible input widget's draft text. Accepts a single string or a
 dense array of line strings (embedded newlines always split into lines). Moves
 the cursor to the end unless `keepCursor` is truthy (which clamps the existing
-cursor into the new text). Logs a warning and does nothing while the widget is
-hidden.
+cursor into the new text). Passing `nil` or `false` keeps the text and still
+applies the cursor rule. Every call on a visible widget clears its selection and
+edit history, even when the text stays unchanged. Logs a warning and does
+nothing while hidden.
 
 ```lua
 compy.input.setText("hello")
@@ -8102,14 +8145,14 @@ Parameters:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `text` | `string \| string[]` | — | New draft text. |
+| `text?` | `string \| string[] \| false` | `nil` | New draft text, or `nil`/`false` to keep the current text. |
 | `keepCursor?` | `boolean` | `false` | When truthy, keep and clamp the current cursor position instead of moving to the end. |
 
 Failures:
 
 | ID | Channel | Condition | Detail |
 | --- | --- | --- | --- |
-| `invalid-text` | `raises` | `text` is not a string, `false`, `nil`, or a dense array of strings. | — |
+| `invalid-text` | `raises` | The widget is visible and `text` is not a string, `false`, `nil`, or a dense array of strings. | — |
 
 <a id="ide-project-global-compy-input-shortcuts"></a>
 
@@ -8556,15 +8599,19 @@ function compy.microbit.flash(content: string, on?: MicrobitFlashCallbacks) -> o
 
 Flash an Intel HEX firmware image string to the connected micro:bit. On
 Android/Compy, validates and re-encodes the image asynchronously over USB
-CMSIS-DAP, returning immediately (`true`) while progress and outcomes print to
-the console and optional `on` callbacks fire. On desktop, copies the image to
-the detected micro:bit mass-storage drive (`microbit.hex`) and ignores `on`.
+CMSIS-DAP, returning `true` immediately while progress and outcomes print to the
+console and optional `on` callbacks fire, or returning `nil, err` on refusal. On
+desktop, ignores `on` and copies the image to the detected micro:bit
+mass-storage drive (`microbit.hex`), returning `true` on copy, `false, err` on
+empty data or filesystem error, or printing `No micro:bit is plugged in.` and
+returning nothing (`nil, nil`) when no drive is detected.
 
 ```lua
 local hexData = readFile("MICROBIT.hex")
 local ok, err = ubit.flash(hexData, {
  sending = function() compy.audio.hyperjump() end,
 })
+if not ok and err then print(err) end
 ```
 
 Parameters:
@@ -8579,13 +8626,14 @@ Returns:
 | Position | Name | Type | Description |
 | --- | --- | --- | --- |
 | 1 | `ok` | `boolean?` | `true` when the flash started (Android) or completed copy (desktop); `nil` or `false` on refusal. |
-| 2 | `err` | `string?` | Plain-text failure reason when `ok` is falsy. |
+| 2 | `err` | `string?` | Plain-text failure reason when returned, or `nil` when desktop printed a missing-board refusal to the console. |
 
 Failures:
 
 | ID | Channel | Condition | Detail |
 | --- | --- | --- | --- |
-| `no-board-or-empty-data` | `returns` | No micro:bit is connected/detected, `content` is not a non-empty string, a flash is already running, or the board cannot be flashed. | — |
+| `refused-return` | `returns` | On Android/Compy, no micro:bit is connected, `content` is not a non-empty string, a flash is already running, or CMSIS-DAP cannot open; on desktop, `content` is empty or writing/renaming `microbit.hex` fails. | — |
+| `desktop-no-board` | `device` | On desktop, no micro:bit USB drive has been detected (`No micro:bit is plugged in.` prints to the console and the call returns nothing). | — |
 | `invalid-hex-image` | `device` | On Android/Compy, the Intel HEX file is damaged, cut short, universal-format, empty, too small, out of nRF52833 flash bounds, or targets the interface chip. | — |
 
 <a id="ide-project-global-compy-screen"></a>
@@ -8690,8 +8738,9 @@ Failures:
 USB serial communication with a connected micro:bit board. The `compy.serial`
 table refuses assignment to unknown keys on the assigning line. On Android
 Compies, connects to a plugged-in micro:bit over USB CDC-ACM; on desktop builds
-without a USB serial backend, `isConnected()` is `false` and `send`/`reset`
-return `nil, "no device connected"`.
+without a USB serial backend, `isConnected()` is `false`. On those desktop
+builds, `send` returns `nil, "no device connected"` and `reset` returns
+`nil, "no serial on this platform"`.
 
 Event delivery order per frame: raw chunks fire `bytesreceived` first, then any
 lines completed by those chunks fire `linereceived`, and finally `update(dt)`
@@ -9096,8 +9145,10 @@ function edit(name?: string)
 
 Open a project file in the block editor. With no filename, `edit()` opens
 `main.lua`. If you give a new filename, Compy creates the file when you first
-save it. Opening the editor stops an idle or paused program and ends the calling
-line. Calls from a running main loop or from `love.quit` have no effect.
+save it. When an idle or paused program is live, opening the editor stops it and
+ends the calling line; from an idle console with no live program, `edit()`
+returns normally. Calls from a running main loop or from `love.quit` have no
+effect.
 
 ```lua
 edit()
@@ -9310,7 +9361,7 @@ Returns:
 #### `load`
 
 ```text
-function load(chunk: string | fun(): string??, chunkname?: string, mode?: "b" | "t" | "bt", env?: table) -> fn: function?, message: string?
+function load(chunk: string | (fun(): string?), chunkname?: string, mode?: "b" | "t" | "bt", env?: table) -> fn: function?, message: string?
 ```
 
 Compile a Lua string or reader function into a chunk bound to the program's
@@ -9326,7 +9377,7 @@ Parameters:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `chunk` | `string \| fun(): string??` | — | Source string or reader function yielding chunks. |
+| `chunk` | `string \| (fun(): string?)` | — | Source string or reader function yielding chunks. |
 | `chunkname?` | `string` | — | Optional chunk name for diagnostics. |
 | `mode?` | `"b" \| "t" \| "bt"` | `"bt"` | Chunk mode (`"b"` binary, `"t"` text, `"bt"` both). |
 | `env?` | `table` | — | Optional environment table; defaults to the program's environment. |
@@ -9872,7 +9923,7 @@ Returns:
 
 | Position | Name | Type | Description |
 | --- | --- | --- | --- |
-| 1 | `coloring` | `SyntaxColoring` | Per-line syntax color table for the widget. |
+| 1 | `coloring` | `SyntaxColoring` | Per-line table of `0..63` palette indices for the widget. |
 
 <a id="ide-project-global-luasyntaxvalidator"></a>
 
@@ -10591,9 +10642,10 @@ Returns:
 function string.usub(s: string, i?: integer, j?: integer) -> sub: string
 ```
 
-Return a substring of UTF-8 string `s` from character index `i` to `j` (1-based,
-inclusive), supporting negative indices counted from the end like `string.sub`.
-Returns `""` when `s` is invalid UTF-8 or the resolved range is empty.
+Return a substring of valid UTF-8 string `s` from character index `i` to `j`
+(1-based, inclusive), supporting negative indices counted from the end like
+`string.sub`. Requires valid UTF-8 input; returns `""` when the resolved range
+is empty.
 
 ```lua
 print(string.usub("привет", 2, 4)) -- "рив"
@@ -10603,7 +10655,7 @@ Parameters:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `s` | `string` | — | UTF-8 string. |
+| `s` | `string` | — | Valid UTF-8 string. |
 | `i?` | `integer` | `1` | 1-based start character index (defaults to `1`). |
 | `j?` | `integer` | `-1` | 1-based end character index (defaults to `-1`, end of string). |
 
@@ -10648,7 +10700,7 @@ Returns:
 #### `table.clone`
 
 ```text
-function table.clone(obj: T, seen?: table, omit?: table<any, boolean>) -> copy: T
+function table.clone<T>(obj: T, seen?: table, omit?: table<any, boolean>) -> copy: T
 ```
 
 Return a deep copy of `obj`, preserving metatables and cyclic table references.
@@ -10707,7 +10759,7 @@ Returns:
 #### `table.fill`
 
 ```text
-function table.fill(n: integer, f: fun(): V) -> list: V[]
+function table.fill<V>(n: integer, f: fun(): V) -> list: V[]
 ```
 
 Create an array of `n` elements by calling `f()` once for each position `1..n`.
@@ -10734,7 +10786,7 @@ Returns:
 #### `table.filterArray`
 
 ```text
-function table.filterArray(t: V[], pred: fun(v: V): boolean) -> filtered: V[]
+function table.filterArray<V>(t: V[], pred: fun(v: V): boolean) -> filtered: V[]
 ```
 
 Return a dense array of elements from `t` (iterated via `ipairs`) for which
@@ -10790,7 +10842,7 @@ Returns:
 #### `table.findBy`
 
 ```text
-function table.findBy(t: table<K, V>, pred: fun(v: V): boolean) -> key: K?
+function table.findBy<K, V>(t: table<K, V>, pred: fun(v: V): boolean) -> key: K?
 ```
 
 Return the key or index of the first entry in `t` (searched via `pairs`) for
@@ -10818,7 +10870,7 @@ Returns:
 #### `table.findByV`
 
 ```text
-function table.findByV(t: table<any, V>, pred: fun(v: V): boolean) -> value: V?
+function table.findByV<V>(t: table<any, V>, pred: fun(v: V): boolean) -> value: V?
 ```
 
 Return the first value in `t` (searched via `pairs`) for which `pred(v)` returns
@@ -10846,7 +10898,7 @@ Returns:
 #### `table.imap`
 
 ```text
-function table.imap(t: V[], f: fun(v: V, i: integer): R) -> mapped: R[]
+function table.imap<V, R>(t: V[], f: fun(v: V, i: integer): R) -> mapped: R[]
 ```
 
 Return a new array with `f(v, i)` applied to each sequential element of `t`
@@ -10928,7 +10980,7 @@ Returns:
 #### `table.map`
 
 ```text
-function table.map(t: table<K, V>, f: fun(v: V): R) -> mapped: table<K, R>
+function table.map<K, V, R>(t: table<K, V>, f: fun(v: V): R) -> mapped: table<K, R>
 ```
 
 Return a new table with `f(v)` applied to every value in `t`, keeping the same
@@ -10956,11 +11008,12 @@ Returns:
 #### `table.minBy`
 
 ```text
-function table.minBy(t: V[], select: fun(v: V): number) -> best: V?
+function table.minBy<V>(t: V[], select: fun(v: V): number) -> best: V
 ```
 
 Return the element of non-empty array `t` whose score `select(elem)` is smallest
-(compared with `<`).
+(compared with `<`). Requires `#t >= 1`: calls `select(t[1])` unconditionally,
+so passing an empty array invokes `select(nil)`.
 
 ```lua
 local nearest = table.minBy(targets, function(item) return item.dist end)
@@ -10977,7 +11030,7 @@ Returns:
 
 | Position | Name | Type | Description |
 | --- | --- | --- | --- |
-| 1 | `best` | `V?` | Element with the smallest score, or `nil` when `t` is empty. |
+| 1 | `best` | `V` | Element with the smallest score. |
 
 <a id="ide-project-global-table-pack"></a>
 
@@ -11012,7 +11065,7 @@ Returns:
 #### `table.slice`
 
 ```text
-function table.slice(t: V[], first?: integer, last?: integer, step?: integer) -> sliced: V[]
+function table.slice<V>(t: V[], first?: integer, last?: integer, step?: integer) -> sliced: V[]
 ```
 
 Return a new array containing elements of `t` from index `first` to `last` with
@@ -11156,30 +11209,33 @@ Fields:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `[integer]?` | `ColorRGBA?` | — | — |
+| `[integer]?` | `ColorRGBA` | — | — |
 
 <a id="ide-project-type-inputcallbacks"></a>
 
 #### `InputCallbacks` (class)
 
-Writable callback table exposed as `compy.input.callbacks`. Content callbacks
-(`textsubmitted`, `limitreached`, `validator`, `highlighter`) may also be passed
-to `show` or `configure`. Lifecycle callbacks (`beforesubmit`, `aftersubmit`,
-`beforecancel`, `aftercancel`) are assignment-only. Assign `false` or `nil` to
-unset a callback.
+Writable callback table exposed as `compy.input.callbacks` while a project run
+is active (`nil` when no project run is active, such as at an idle console).
+Content callbacks (`textsubmitted`, `limitreached`, `validator`, `highlighter`)
+may also be passed to `show` or `configure`. Lifecycle callbacks
+(`beforesubmit`, `aftersubmit`, `beforecancel`, `aftercancel`) are
+assignment-only. `limitreached`, `aftersubmit`, and `aftercancel` start as no-op
+functions rather than `nil`; the other five start `nil`. Assign `false` or `nil`
+to unset any callback.
 
 Fields:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `textsubmitted?` | `fun(text: string) \| false` | initial: `nil` | Called after validation and submit disposal with the submitted text. |
-| `limitreached?` | `fun(dir: InputLimitDirection, scope: InputLimitScope) \| false` | initial: `nil` | Called when cursor navigation reaches a line or widget boundary. |
+| `limitreached?` | `fun(dir: InputLimitDirection, scope: InputLimitScope) \| false` | — | Called when cursor navigation reaches a line or widget boundary (starts as a no-op function). |
 | `validator?` | `InputValidator \| false` | initial: `nil` | Gates submission on non-empty input. |
 | `highlighter?` | `InputHighlighter \| false` | initial: `nil` | Colors draft lines for display only. |
-| `beforesubmit?` | `fun(text: string): boolean??` | initial: `nil` | Runs first on Enter; a truthy return vetoes submission. |
-| `aftersubmit?` | `(fun(text: string))?` | initial: `nil` | Runs last after a successful submit and disposal. |
-| `beforecancel?` | `fun(text: string): boolean??` | initial: `nil` | Runs first on Escape; a truthy return vetoes cancel disposal and `aftercancel`. |
-| `aftercancel?` | `(fun(text: string))?` | initial: `nil` | Runs after Escape disposal with the draft that was cancelled. |
+| `beforesubmit?` | `(fun(text: string): boolean?) \| false` | initial: `nil` | Runs first on Enter; a truthy return vetoes submission. |
+| `aftersubmit?` | `fun(text: string) \| false` | — | Runs last after a successful submit and disposal (starts as a no-op function). |
+| `beforecancel?` | `(fun(text: string): boolean?) \| false` | initial: `nil` | Runs first on Escape; a truthy return vetoes cancel disposal and `aftercancel`. |
+| `aftercancel?` | `fun(text: string) \| false` | — | Runs after Escape disposal with the draft that was cancelled (starts as a no-op function). |
 
 <a id="ide-project-type-inputconfigureconfig"></a>
 
@@ -11226,7 +11282,7 @@ Generic event handler assigned to `compy.input.hooks` or
 further dispatch; return `nil` or `false` to let the event fall through.
 
 ```lua
----@alias InputEventHandler fun(...: any): boolean??
+---@alias InputEventHandler fun(...: any): boolean?
 ```
 
 <a id="ide-project-type-inputeventname"></a>
@@ -11262,7 +11318,7 @@ Input event channel names accepted by `compy.input.hooks` and
 Highlighter function coloring widget lines for display only.
 
 ```lua
----@alias InputHighlighter fun(lines: string[]): SyntaxColoring??
+---@alias InputHighlighter fun(lines: string[]): SyntaxColoring?
 ```
 
 <a id="ide-project-type-inputhooks"></a>
@@ -11278,18 +11334,18 @@ Fields:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `keypressed?` | `fun(key: string, scancode: string, isrepeat: boolean): boolean??` | initial: `nil` | — |
-| `keyreleased?` | `fun(key: string, scancode: string): boolean??` | initial: `nil` | — |
-| `textinput?` | `fun(text: string): boolean??` | initial: `nil` | — |
-| `mousepressed?` | `fun(x: number, y: number, button: integer, istouch: boolean, presses: integer): boolean??` | initial: `nil` | — |
-| `mousereleased?` | `fun(x: number, y: number, button: integer, istouch: boolean, presses: integer): boolean??` | initial: `nil` | — |
-| `mousemoved?` | `fun(x: number, y: number, dx: number, dy: number, istouch: boolean): boolean??` | initial: `nil` | — |
-| `wheelmoved?` | `fun(x: number, y: number): boolean??` | initial: `nil` | — |
-| `touchpressed?` | `fun(id: lightuserdata, x: number, y: number, dx: number, dy: number, pressure: number): boolean??` | initial: `nil` | — |
-| `touchreleased?` | `fun(id: lightuserdata, x: number, y: number, dx: number, dy: number, pressure: number): boolean??` | initial: `nil` | — |
-| `touchmoved?` | `fun(id: lightuserdata, x: number, y: number, dx: number, dy: number, pressure: number): boolean??` | initial: `nil` | — |
-| `singleclick?` | `fun(x: number, y: number): boolean??` | initial: `nil` | — |
-| `doubleclick?` | `fun(x: number, y: number): boolean??` | initial: `nil` | — |
+| `keypressed?` | `fun(key: string, scancode: string, isrepeat: boolean): boolean?` | initial: `nil` | — |
+| `keyreleased?` | `fun(key: string, scancode: string): boolean?` | initial: `nil` | — |
+| `textinput?` | `fun(text: string): boolean?` | initial: `nil` | — |
+| `mousepressed?` | `fun(x: number, y: number, button: integer, istouch: boolean, presses: integer): boolean?` | initial: `nil` | — |
+| `mousereleased?` | `fun(x: number, y: number, button: integer, istouch: boolean, presses: integer): boolean?` | initial: `nil` | — |
+| `mousemoved?` | `fun(x: number, y: number, dx: number, dy: number, istouch: boolean): boolean?` | initial: `nil` | — |
+| `wheelmoved?` | `fun(x: number, y: number): boolean?` | initial: `nil` | — |
+| `touchpressed?` | `fun(id: lightuserdata, x: number, y: number, dx: number, dy: number, pressure: number): boolean?` | initial: `nil` | — |
+| `touchreleased?` | `fun(id: lightuserdata, x: number, y: number, dx: number, dy: number, pressure: number): boolean?` | initial: `nil` | — |
+| `touchmoved?` | `fun(id: lightuserdata, x: number, y: number, dx: number, dy: number, pressure: number): boolean?` | initial: `nil` | — |
+| `singleclick?` | `fun(x: number, y: number): boolean?` | initial: `nil` | — |
+| `doubleclick?` | `fun(x: number, y: number): boolean?` | initial: `nil` | — |
 
 <a id="ide-project-type-inputlimitdirection"></a>
 
@@ -11389,7 +11445,7 @@ Whole-widget validator gating submission. Returns `true` to accept, or
 intact.
 
 ```lua
----@alias InputValidator fun(lines: string[]): boolean, ValidationError[]??
+---@alias InputValidator fun(lines: string[]): boolean, ValidationError[]?
 ```
 
 <a id="ide-project-type-linefilter"></a>
@@ -11402,7 +11458,7 @@ column) to point at the offending character. `lineValidators` supplies the line
 number.
 
 ```lua
----@alias LineFilter fun(line: string): boolean, string??, integer??
+---@alias LineFilter fun(line: string): boolean, string?, integer?
 ```
 
 <a id="ide-project-type-microbitflashcallbacks"></a>
@@ -11524,10 +11580,13 @@ Fields:
 
 #### `SyntaxColoring` (alias)
 
-Per-line, per-character color map returned by a widget highlighter.
+Per-line, per-character palette index map returned by a widget highlighter. Each
+entry `coloring[line][col]` is a `0..63` palette index (such as `pal.red` or
+`pal.blue + pal.bright`), looked up in `compy.color` (`pal`); omitted entries
+fall back to the widget's foreground color.
 
 ```lua
----@alias SyntaxColoring ColorRGBA[][]
+---@alias SyntaxColoring integer[][]
 ```
 
 <a id="ide-project-type-validationerror"></a>
@@ -11540,6 +11599,6 @@ Fields:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `msg` | `string` | — | Human-readable explanation shown in the notice band. |
+| `msg` | `string` | — | Human-readable explanation shown in the widget's error area. |
 | `c?` | `integer` | `1` | 1-based offending character column. |
 | `l?` | `integer` | `1` | 1-based offending line number. |

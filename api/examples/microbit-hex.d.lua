@@ -114,15 +114,16 @@ function hex.room(addr, meta) end
 function hex.embed(blocks, script) end
 
 -- api: {"checks": ["example.hex.version"]}
----Read the embedded `"microbit-lua firmware <version>"` NUL-terminated string
----from `blocks`, or return `nil` if the image carries no version marker.
+---Read the NUL-terminated firmware version string following the
+---`"microbit-lua firmware "` marker inside `blocks` (prefix stripped), or
+---return `nil` if the image carries no version marker.
 ---
 ---```lua
 ---local ver = hex.version(blocks)
 ---if ver then print("Firmware:", ver) end
 ---```
 ---@param blocks HexBlock[] Blocks returned by `hex.parse`.
----@return string? version Firmware version string, or `nil` if absent.
+---@return string? version Firmware version text after `"microbit-lua firmware "`, or `nil` if absent.
 function hex.version(blocks) end
 
 return hex

@@ -58,20 +58,22 @@ function light(r, g, b) end
 ---@return number? mm Distance to the nearest obstacle in millimeters, or `nil` on timeout.
 function distance() end
 
--- api: {"checks": ["board.robot-words.turn.edu", "board.robot-words.turn.short-arc", "board.robot-words.turn.tiny-noop"], "failures": [{"id": "robot-no-answer", "condition": "No TPBot answers on I2C.", "channel": "raises", "message": "The robot does not answer. Check that it is switched on, or switch it off and on again.", "checks": ["board.robot-words.turn.no-robot"]}, {"id": "classic-not-supported", "condition": "The connected robot is a TPBot Classic rather than a TPBot Edu.", "channel": "raises", "message": "turn needs a TPBot Edu, which measures its moves; this robot drives with move.", "checks": ["board.robot-words.turn.classic-refused"]}]}
+-- api: {"checks": ["board.robot-words.turn.edu", "board.robot-words.turn.short-arc", "board.robot-words.turn.tiny-noop"], "failures": [{"id": "robot-no-answer", "condition": "No TPBot answers on I2C.", "channel": "raises", "message": "The robot does not answer. Check that it is switched on, or switch it off and on again.", "checks": ["board.robot-words.turn.no-robot"]}, {"id": "classic-not-supported", "condition": "The connected robot is a TPBot Classic rather than a TPBot Edu.", "channel": "raises", "message": "turn needs a TPBot Edu, which measures its moves; this robot drives with move.", "checks": ["board.robot-words.turn.classic-refused"]}, {"id": "invalid-hours", "condition": "`hours` is `nan` or `inf`.", "channel": "raises", "message": "out of range", "checks": ["board.robot-words.turn.invalid-hours"]}]}
 ---Spin a TPBot Edu in place by `hours` clock-face hours (`30` degrees per
 ---hour), taking the shorter way round, and wait until the turn finishes.
 ---Runs on the micro:bit V2 board after uploading `tpbot.lua` or
----`tpbot-radio.lua`. Positive values in `(0, 6]` turn clockwise (right), so
----`turn(3)` turns 90 degrees right (`-90` degrees on `tpbot2.turn`); negative
----values or values in `(6, 12)` turn counterclockwise (left).
+---`tpbot-radio.lua`.
 ---
----Wraps `hours` modulo `12` into `(-6, 6]` and returns immediately without
----probing the robot if the resulting turn is smaller than `5` degrees. During
----the turn, lights the headlights green `(0, 255, 0)`, polls `tpbot2.busy()`
----every `20` ms, and turns the headlights off `(0, 0, 0)` when done. On error,
----attempts to stop the wheels and turn the headlights off before re-raising.
----Ctrl+C does not cancel a turn in progress; a hardware reset bypasses cleanup.
+---Wraps `hours` modulo `12` into `(-6, 6]`: values with `hours % 12` in
+---`(0, 6]` turn clockwise (right, so `turn(3)` turns 90 degrees right and
+---`turn(-6)` turns 180 degrees right); values with `hours % 12` in `(6, 12)`
+---(such as `-3` or `9`) turn counterclockwise (left). Returns immediately
+---without probing the robot if the resulting turn is smaller than `5` degrees.
+---During the turn, lights the headlights green `(0, 255, 0)`, polls
+---`tpbot2.busy()` every `20` ms, and turns the headlights off `(0, 0, 0)`
+---when done. On error, attempts to stop the wheels and turn the headlights
+---off before re-raising. Ctrl+C does not cancel a turn in progress; a hardware
+---reset bypasses cleanup.
 ---
 ---```lua
 ---turn(3)  -- 90 degrees right

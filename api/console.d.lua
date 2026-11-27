@@ -83,9 +83,10 @@ function reset() end
 -- api: {"checks": ["console.edit", "console.edit.default-main"], "failures": [{"id": "no-open-project", "condition": "No project is open.", "channel": "device", "checks": ["console.edit.no-project"]}, {"id": "invalid-or-unreadable", "condition": "Filename fails validation, cannot be read, or contains non-UTF-8 bytes.", "channel": "device", "checks": ["console.edit.refused"]}]}
 ---Open a project file in the block editor. With no filename, `edit()` opens
 ---`main.lua`. If you give a new filename, Compy creates the file when you
----first save it. Opening the editor stops an idle or paused program and ends
----the calling line. Calls from a running main loop or from `love.quit` have
----no effect.
+---first save it. When an idle or paused program is live, opening the editor
+---stops it and ends the calling line; from an idle console with no live
+---program, `edit()` returns normally. Calls from a running main loop or from
+---`love.quit` have no effect.
 ---
 ---```lua
 ---edit()

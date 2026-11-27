@@ -19,10 +19,11 @@ compy = {}
 ---Enter restores settings and calls `compy.answered(text)`; pressing Escape
 ---restores settings and calls `compy.answered(nil)`.
 ---
----All parameters are optional: omitting `prompt` keeps the default status-line
----label, omitting `highlighter` displays uncolored text, omitting `text` leaves
----any existing draft intact (pass `""` to start empty), and omitting `cursor`
----keeps the default end-of-text caret position.
+---All parameters are optional: omitting `prompt` or `highlighter` keeps any
+---previously configured widget setting (pass `false` to clear or restore the
+---default), omitting `text` leaves any existing draft intact (pass `""` to
+---start empty), and omitting `cursor` keeps the default end-of-text caret
+---position.
 ---
 ---Raises if the program has already installed `compy.input.hooks.keypressed`
 ---or `love.keypressed` (use `compy.input.show` when combining text entry with
@@ -34,8 +35,8 @@ compy = {}
 ---end
 ---compy.ask("Your name?")
 ---```
----@param prompt? string Prompt label shown in the widget status line.
----@param highlighter? InputHighlighter Syntax highlighter function for the draft.
+---@param prompt? string|false Prompt label shown in the widget status line (`false` restores the default).
+---@param highlighter? InputHighlighter|false Syntax highlighter function for the draft (`false` clears highlighting).
 ---@param text? string|string[] Initial draft text.
 ---@param cursor? InputCursor Initial 1-based `{ line, col }` caret position.
 function compy.ask(prompt, highlighter, text, cursor) end
@@ -71,7 +72,7 @@ compy.answered = nil
 ---  end
 ---end
 ---```
----@type fun(key: string, scancode: string, isrepeat: boolean): boolean?
+---@type (fun(key: string, scancode: string, isrepeat: boolean): boolean?)?
 compy.askkey = nil
 
 -- api: {"kind": "namespace", "members": "closed"}

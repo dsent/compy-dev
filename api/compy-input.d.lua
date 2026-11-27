@@ -36,14 +36,17 @@
 ---Positioned validation failure returned in a list by a whole-widget
 ---validator.
 ---@class ValidationError
----@field msg string Human-readable explanation shown in the notice band.
+---@field msg string Human-readable explanation shown in the widget's error area.
 -- api.field: {"default": 1, "checks": ["input.validation-error.default-col"]}
 ---@field c? integer 1-based offending character column.
 -- api.field: {"default": 1, "checks": ["input.validation-error.default-line"]}
 ---@field l? integer 1-based offending line number.
 
----Per-line, per-character color map returned by a widget highlighter.
----@alias SyntaxColoring ColorRGBA[][]
+---Per-line, per-character palette index map returned by a widget highlighter.
+---Each entry `coloring[line][col]` is a `0..63` palette index (such as
+---`pal.red` or `pal.blue + pal.bright`), looked up in `compy.color` (`pal`);
+---omitted entries fall back to the widget's foreground color.
+---@alias SyntaxColoring integer[][]
 
 ---Highlighter function coloring widget lines for display only.
 ---@alias InputHighlighter fun(lines: string[]): SyntaxColoring?
@@ -101,28 +104,32 @@
 -- api.field: {"default": false, "checks": ["input.show.force"]}
 ---@field force? boolean When `true`, re-shows and re-applies config over an already visible widget.
 
----Writable callback table exposed as `compy.input.callbacks`.
+---Writable callback table exposed as `compy.input.callbacks` while a project
+---run is active (`nil` when no project run is active, such as at an idle
+---console).
 ---Content callbacks (`textsubmitted`, `limitreached`, `validator`,
 ---`highlighter`) may also be passed to `show` or `configure`. Lifecycle
 ---callbacks (`beforesubmit`, `aftersubmit`, `beforecancel`, `aftercancel`)
----are assignment-only. Assign `false` or `nil` to unset a callback.
+---are assignment-only. `limitreached`, `aftersubmit`, and `aftercancel` start
+---as no-op functions rather than `nil`; the other five start `nil`. Assign
+---`false` or `nil` to unset any callback.
 ---@class InputCallbacks
 -- api.field: {"kind": "callback", "initial": null, "checks": ["input.callbacks.textsubmitted"]}
 ---@field textsubmitted? fun(text: string)|false Called after validation and submit disposal with the submitted text.
--- api.field: {"kind": "callback", "initial": null, "checks": ["input.callbacks.limitreached"]}
----@field limitreached? fun(dir: InputLimitDirection, scope: InputLimitScope)|false Called when cursor navigation reaches a line or widget boundary.
+-- api.field: {"kind": "callback", "checks": ["input.callbacks.limitreached"]}
+---@field limitreached? fun(dir: InputLimitDirection, scope: InputLimitScope)|false Called when cursor navigation reaches a line or widget boundary (starts as a no-op function).
 -- api.field: {"kind": "callback", "initial": null, "checks": ["input.callbacks.validator"]}
 ---@field validator? InputValidator|false Gates submission on non-empty input.
 -- api.field: {"kind": "callback", "initial": null, "checks": ["input.callbacks.highlighter"]}
 ---@field highlighter? InputHighlighter|false Colors draft lines for display only.
 -- api.field: {"kind": "callback", "initial": null, "checks": ["input.callbacks.beforesubmit"]}
----@field beforesubmit? fun(text: string): boolean? Runs first on Enter; a truthy return vetoes submission.
--- api.field: {"kind": "callback", "initial": null, "checks": ["input.callbacks.aftersubmit"]}
----@field aftersubmit? fun(text: string)? Runs last after a successful submit and disposal.
+---@field beforesubmit? (fun(text: string): boolean?)|false Runs first on Enter; a truthy return vetoes submission.
+-- api.field: {"kind": "callback", "checks": ["input.callbacks.aftersubmit"]}
+---@field aftersubmit? fun(text: string)|false Runs last after a successful submit and disposal (starts as a no-op function).
 -- api.field: {"kind": "callback", "initial": null, "checks": ["input.callbacks.beforecancel"]}
----@field beforecancel? fun(text: string): boolean? Runs first on Escape; a truthy return vetoes cancel disposal and `aftercancel`.
--- api.field: {"kind": "callback", "initial": null, "checks": ["input.callbacks.aftercancel"]}
----@field aftercancel? fun(text: string)? Runs after Escape disposal with the draft that was cancelled.
+---@field beforecancel? (fun(text: string): boolean?)|false Runs first on Escape; a truthy return vetoes cancel disposal and `aftercancel`.
+-- api.field: {"kind": "callback", "checks": ["input.callbacks.aftercancel"]}
+---@field aftercancel? fun(text: string)|false Runs after Escape disposal with the draft that was cancelled (starts as a no-op function).
 
 ---Per-channel generic event hooks exposed as `compy.input.hooks`.
 ---At program activation, any unset channel is seeded once from the program's
@@ -192,7 +199,8 @@
 ---raises an error. For walkthrough examples, see `doc/input_api.md`.
 ---
 ---Event dispatch order for every channel in `InputEventName`:
---- 1. Platform keys (such as Ctrl+C, F12, and Ctrl+Escape) run first.
+--- 1. Platform keys (such as Ctrl+T, Ctrl+Q, Ctrl+R, Ctrl+Escape, F12, and
+---    Ctrl+Pause) run first.
 --- 2. `compy.input.shortcuts.<event>[combo]` runs next; exact combos take
 ---    precedence over modifier wildcards (`"alt+*"`, `"ctrl+*"`). Combo keys
 ---    are case-insensitive and normalize to `ctrl`, `alt`, `shift`, trigger
@@ -222,9 +230,10 @@
 compy.input = {}
 
 -- api: {"kind": "field", "members": "closed", "checks": ["input.callbacks.surface"]}
----Live widget callback table for the current run.
----@type InputCallbacks
-compy.input.callbacks = {}
+---Live widget callback table for the active project run, or `nil` when no
+---project run is active (such as at an idle console).
+---@type InputCallbacks?
+compy.input.callbacks = nil
 
 -- api: {"kind": "field", "members": "closed", "checks": ["input.hooks.surface"]}
 ---Per-channel generic event handlers.
@@ -320,18 +329,21 @@ function compy.input.isVisible() end
 ---@return string? text Current draft text, or `nil` when hidden.
 function compy.input.getText() end
 
--- api: {"checks": ["input.set-text.string", "input.set-text.lines", "input.set-text.keep-cursor", "input.set-text.hidden"], "failures": [{"id": "invalid-text", "condition": "`text` is not a string, `false`, `nil`, or a dense array of strings.", "channel": "raises", "checks": ["input.set-text.invalid"]}]}
+-- api: {"checks": ["input.set-text.string", "input.set-text.lines", "input.set-text.keep-cursor", "input.set-text.hidden"], "failures": [{"id": "invalid-text", "condition": "The widget is visible and `text` is not a string, `false`, `nil`, or a dense array of strings.", "channel": "raises", "checks": ["input.set-text.invalid"]}]}
 ---Replace the visible input widget's draft text.
 ---Accepts a single string or a dense array of line strings (embedded newlines
 ---always split into lines). Moves the cursor to the end unless `keepCursor`
----is truthy (which clamps the existing cursor into the new text). Logs a
----warning and does nothing while the widget is hidden.
+---is truthy (which clamps the existing cursor into the new text). Passing
+---`nil` or `false` keeps the text and still applies the cursor rule. Every
+---call on a visible widget clears its selection and edit history, even when
+---the text stays unchanged. Logs a warning and does nothing while hidden.
 ---
 ---```lua
 ---compy.input.setText("hello")
 ---compy.input.setText({ "line 1", "line 2" }, true)
 ---```
----@param text string|string[] New draft text.
+-- api.param: {"default": null}
+---@param text? string|string[]|false New draft text, or `nil`/`false` to keep the current text.
 -- api.param: {"default": false}
 ---@param keepCursor? boolean When truthy, keep and clamp the current cursor position instead of moving to the end.
 function compy.input.setText(text, keepCursor) end

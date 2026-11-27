@@ -13,7 +13,7 @@
 ---})
 ---```
 ---@param lines string[] Source lines to color.
----@return SyntaxColoring coloring Per-line syntax color table for the widget.
+---@return SyntaxColoring coloring Per-line table of `0..63` palette indices for the widget.
 function luaHighlighter(lines) end
 
 -- api: {"checks": ["helpers.lua-syntax-validator.valid", "helpers.lua-syntax-validator.invalid"]}
@@ -86,15 +86,15 @@ function string.lines(s) end
 function string.ulen(s) end
 
 -- api: {"checks": ["helpers.string.usub"]}
----Return a substring of UTF-8 string `s` from character index `i` to `j`
+---Return a substring of valid UTF-8 string `s` from character index `i` to `j`
 ---(1-based, inclusive), supporting negative indices counted from the end like
----`string.sub`. Returns `""` when `s` is invalid UTF-8 or the resolved range
----is empty.
+---`string.sub`. Requires valid UTF-8 input; returns `""` when the resolved
+---range is empty.
 ---
 ---```lua
 ---print(string.usub("привет", 2, 4)) -- "рив"
 ---```
----@param s string UTF-8 string.
+---@param s string Valid UTF-8 string.
 -- api.param: {"default": 1}
 ---@param i? integer 1-based start character index (defaults to `1`).
 -- api.param: {"default": -1}
@@ -344,6 +344,8 @@ function table.fill(n, f) end
 -- api: {"checks": ["helpers.table.min-by"]}
 ---Return the element of non-empty array `t` whose score `select(elem)` is
 ---smallest (compared with `<`).
+---Requires `#t >= 1`: calls `select(t[1])` unconditionally, so passing an
+---empty array invokes `select(nil)`.
 ---
 ---```lua
 ---local nearest = table.minBy(targets, function(item) return item.dist end)
@@ -351,7 +353,7 @@ function table.fill(n, f) end
 ---@generic V
 ---@param t V[] Non-empty array of candidates.
 ---@param select fun(v: V): number Key function returning a comparable score.
----@return V? best Element with the smallest score, or `nil` when `t` is empty.
+---@return V best Element with the smallest score.
 function table.minBy(t, select) end
 
 -- api: {"checks": ["helpers.table.pack"]}

@@ -12,11 +12,14 @@
 ---```
 function help() end
 
--- api: {"checks": ["microbit-tools.send"], "failures": [{"id": "not-connected-or-busy", "condition": "No micro:bit is connected, a flash is in progress, or `filename` is missing/invalid.", "channel": "device", "checks": ["microbit-tools.send.refused"]}]}
+-- api: {"checks": ["microbit-tools.send"], "failures": [{"id": "not-connected-or-busy", "condition": "No micro:bit is connected, another `send`/`exec` or flash is already active, or `filename` is missing/invalid.", "channel": "device", "checks": ["microbit-tools.send.refused"]}, {"id": "board-timeout-or-unplugged", "condition": "The board does not accept a line within 60 seconds, a running line does not return to a prompt within 60 seconds, or the board is unplugged mid-transfer.", "channel": "device", "checks": ["microbit-tools.send.board-error"]}]}
 ---Send a project file to the connected micro:bit over USB serial one line at
 ---a time, as if typed at the board's Lua prompt, waiting for each prompt and
 ---showing the board's echo and output as they arrive.
----Refusals print plain recovery instructions in the console.
+---Runs asynchronously by temporarily taking over `compy.serial.bytesreceived`,
+---`compy.serial.update`, `compy.serial.disconnected`, and `love.quit`,
+---restoring them when done. Refusals and transfer timeouts print plain
+---recovery instructions in the console.
 ---
 ---```lua
 ---send("blink.lua")
@@ -24,11 +27,14 @@ function help() end
 ---@param filename string Project file to send to the board.
 function send(filename) end
 
--- api: {"checks": ["microbit-tools.exec"], "failures": [{"id": "not-connected-or-busy", "condition": "No micro:bit is connected, a flash is in progress, or `filename` is missing/invalid.", "channel": "device", "checks": ["microbit-tools.exec.refused"]}, {"id": "board-timeout-or-error", "condition": "Board stops answering, corrupts echo, or reports a compile/runtime error.", "channel": "device", "checks": ["microbit-tools.exec.board-error"]}]}
+-- api: {"checks": ["microbit-tools.exec"], "failures": [{"id": "not-connected-or-busy", "condition": "No micro:bit is connected, another `send`/`exec` or flash is already active, or `filename` is missing/invalid.", "channel": "device", "checks": ["microbit-tools.exec.refused"]}, {"id": "board-timeout-or-error", "condition": "Board stops answering, is unplugged, corrupts echo, or reports a compile/runtime error.", "channel": "device", "checks": ["microbit-tools.exec.board-error"]}]}
 ---Send a project file to the connected micro:bit line by line, wrapped as a
 ---single Lua chunk executed under `pcall` on the board.
----Hides the file's echoed source lines while displaying the board's printed
----output and final completion or error status.
+---Runs asynchronously by temporarily taking over `compy.serial.bytesreceived`,
+---`compy.serial.update`, `compy.serial.disconnected`, and `love.quit`,
+---restoring them and re-enabling echo when done. Hides the file's echoed
+---source lines while displaying the board's printed output and final
+---completion or error status.
 ---
 ---```lua
 ---exec("demo.lua")
@@ -36,10 +42,11 @@ function send(filename) end
 ---@param filename string Project file to run as one chunk on the board.
 function exec(filename) end
 
--- api: {"checks": ["microbit-tools.reset-serial"], "failures": [{"id": "not-connected-or-flashing", "condition": "No micro:bit is connected or a flash is currently in progress.", "channel": "device", "checks": ["microbit-tools.reset-serial.refused"]}]}
+-- api: {"checks": ["microbit-tools.reset-serial"], "failures": [{"id": "not-connected-or-flashing", "condition": "No micro:bit is connected or a flash is currently in progress.", "channel": "device", "checks": ["microbit-tools.reset-serial.refused"]}, {"id": "reset-failed", "condition": "`compy.serial.reset()` fails to send the USB break pulse (prints manual reset-button instructions).", "channel": "device", "checks": ["microbit-tools.reset-serial.failed"]}]}
 ---Restart the connected micro:bit via `compy.serial.reset()`, stopping any
 ---in-flight `send` or `exec`, re-enabling console serial echo so the board's
----greeting appears, and printing recovery instructions if no greeting arrives.
+---greeting appears, and printing recovery instructions if the reset fails or
+---no greeting arrives.
 ---
 ---```lua
 ---resetSerial()
