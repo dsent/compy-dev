@@ -1377,7 +1377,7 @@ return tpbot2
 	})
 }
 
-func TestRealConsolePrjAliasOverloads(t *testing.T) {
+func TestRealIDEPrjAliasOverloads(t *testing.T) {
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -1394,19 +1394,19 @@ func TestRealConsolePrjAliasOverloads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("extract real ide package failed: %v", err)
 	}
-	var consoleC *contract.Contract
+	var ideContract *contract.Contract
 	for _, b := range bundles {
-		if b.SurfaceID == "ide.console" {
-			consoleC = b.ByProfile["android-default"]
+		if b.SurfaceID == "ide.project" {
+			ideContract = b.ByProfile["android-default"]
 			break
 		}
 	}
-	if consoleC == nil {
-		t.Fatalf("ide.console android-default profile not found")
+	if ideContract == nil {
+		t.Fatalf("ide.project android-default profile not found")
 	}
 
-	libDir := filepath.Join(t.TempDir(), "console-lib")
-	if err := render.WriteEditorLibrary(libDir, consoleC); err != nil {
+	libDir := filepath.Join(t.TempDir(), "ide-lib")
+	if err := render.WriteEditorLibrary(libDir, ideContract); err != nil {
 		t.Fatalf("WriteEditorLibrary failed: %v", err)
 	}
 
@@ -1440,12 +1440,12 @@ func TestRealConsolePrjAliasOverloads(t *testing.T) {
 			if d.Range.Start.Line == 6 && d.Code == "param-type-mismatch" {
 				foundBadTable = true
 			} else {
-				t.Errorf("unexpected diagnostic on real ide.console prj check: %+v", d)
+				t.Errorf("unexpected diagnostic on real ide.project prj check: %+v", d)
 			}
 		}
 	}
 	if !foundBadTable {
-		t.Fatalf("expected prj({}) to be rejected on real ide.console library; got: %+v", res.Diagnostics)
+		t.Fatalf("expected prj({}) to be rejected on real ide.project library; got: %+v", res.Diagnostics)
 	}
 }
 
