@@ -447,6 +447,9 @@ Project-author guide: `doc/input_api.md`.
 
 ### Fixed
 
+- **Opening a project always says "Project x opened".** `project("x")` for a name no
+  project has makes an empty project, and said "Project x created"; it now says
+  "Project x opened", as for any other project it opens.
 - **A paused program's output is drawn once.** A pause kept a picture of the whole
   screen and drew the output over it. For a program that draws nothing of its own that
   picture was the console itself, and after `continue()` it stayed under whatever the

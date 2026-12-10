@@ -2696,10 +2696,8 @@ function ConsoleController:open_project(name, play, fresh)
       table.insert(package.loaders, 1, lf)
     end
   end
-  if open then
+  if ok then
     print('Project ' .. name .. ' opened')
-  elseif create then
-    print('Project ' .. name .. ' created')
   else
     self.model.output:write_refusal(err)
   end
