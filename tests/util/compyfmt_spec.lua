@@ -466,15 +466,10 @@ describe('compyfmt #compyfmt', function()
       assert.same({}, of('module-local', 'score = 0'))
     end)
 
-    it('love-load: love.load defined', function()
-      assert.same({
-        '1: set things up at the top of the file instead of in'
-        .. ' love.load',
-      }, of('love-load',
-        'function love.load()',
-        '  SCORE = 0',
-        'end'))
-      assert.same({}, of('love-load', 'function love.draw()', 'end'))
+    it('love.load defined and called last: no report', function()
+      local text = 'function love.load()\n  SCORE = 0\nend\nlove.load()'
+      local _, found = compyfmt.inspect(string.lines(text), true)
+      assert.same({}, found)
     end)
 
     it('metatable: setmetatable or getmetatable', function()
