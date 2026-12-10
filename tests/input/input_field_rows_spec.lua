@@ -135,7 +135,7 @@ describe("the rows a program's field shows #input", function()
       assert.same(2, cursor_row(screen(w)))
       if hard_break then
         K.keys("lshift", "return")
-        assert.same(2, cursor_row(screen(w)))
+        assert.same(3, cursor_row(screen(w)))
       end
       K.keys("return")
       assert.same(hard_break and line .. "\n" or line, result)
@@ -192,7 +192,7 @@ describe("the rows a program's field shows #input", function()
     assert.is_false(w.model:has_selection())
   end)
 
-  it("allows a short drag when the insertion row disappears below the pointer", function()
+  it("allows a short drag from the top row with a full line below", function()
     local _, w = program({max_rows = 4,
       text = {"abcdef", string.rep("a", 64), "three", "four", "five"}})
     K.keys("lctrl", "home")
@@ -227,7 +227,7 @@ describe("the rows a program's field shows #input", function()
     assert.same({2, 3}, shown(w))
   end)
 
-  it("replaces the insertion row with a hard break in place", function()
+  it("inserts a hard break below a full line's permanent insertion row", function()
     for height = 1, 3 do
       local line = string.rep("x", cfg().drawableChars)
       local _, w = program({max_rows = height, text = {"above", line, "below"}})
@@ -235,8 +235,27 @@ describe("the rows a program's field shows #input", function()
       local before = shown(w)
       K.keys("lshift", "return")
       assert.same({"above", line, "", "below"}, w:get_text())
-      assert.same(before, shown(w))
+      assert.same({3, 1}, {w:get_cursor_pos()})
+      assert.same({before[1] + 1, before[2] + 1}, shown(w))
+      cursor_in_view(w, "Shift+Enter at height " .. height)
     end
+  end)
+
+  it("places the cursor at line end when clicking an insertion row", function()
+    local width = cfg().drawableChars
+    local v = cfg()
+    local bottom = love.graphics.getHeight() - Layout(v).bottom
+    local _, w = program({max_rows = 4,
+      text = {string.rep("a", width), "after"}})
+    -- rows: 1 = a*64, 2 = insertion row of line 1, 3 = "after"
+    w:set_cursor_pos(2, 3)
+    local y = bottom - 1.5 * v.fh
+    F.session.mousepressed(v.fw * 10, y, 1, false, 1)
+    F.session.mousereleased(v.fw * 10, y, 1, false, 1)
+    K.frame()
+    assert.same({1, width + 1}, {w:get_cursor_pos()})
+    assert.same(2, cursor_row(screen(w)))
+    assert.is_false(w.model:has_selection())
   end)
 
   it("shows the next row at height two, and the previous row at the end", function()
@@ -281,7 +300,7 @@ describe("the rows a program's field shows #input", function()
     K.keys("lctrl", "end")
     assert.same({4, 6}, shown(w))
     K.keys("left")
-    assert.same({3, 5}, shown(w))
+    assert.same({4, 6}, shown(w))
   end)
 
   describe("without max_rows", function()

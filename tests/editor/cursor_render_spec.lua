@@ -1,9 +1,8 @@
 -- The text cursor as the field draws it (H-NFR4.4, IS3.10): a
 -- block on the cursor's cell, the character under it in the
--- text's colour; past the last column of a full row, where
--- there is no cell, a bar at the field's right edge. Read
--- from the real draw (K.screen): the field is the console's
--- and a project's too.
+-- text's colour. After a full row, the cursor stands on the
+-- first cell of the next row. Read from the real draw
+-- (K.screen): the field is the console's and a project's too.
 
 local K = require("tests.helpers.editor_keys")
 local F = require("tests.helpers.input_fixture")
@@ -154,12 +153,49 @@ describe("the text cursor drawn #editor", function()
       is_block(6, 2, "d")
     end)
 
-    it("shows the insertion block at column one after a full row", function()
+    it("shows the insertion block at column one after a full row, "
+        .. "and the next typed character appears in that cell", function()
       K.open("a.txt")
       K.browse_to_end()
       K.type(string.rep("x", 64))
-      assert.same({1, 65}, {K.cursor()})
+      assert.same({ 1, 65 }, { K.cursor() })
       is_block(1, 2, nil)
+      K.type("Z")
+      assert.same({ 1, 66 }, { K.cursor() })
+      is_block(2, 2, nil)
+      local found = false
+      local want_y = first_row_y() + cfg().fh
+      for _, e in ipairs(K.screen().field_log) do
+        if e.text == "Z" and e.x == 0 and e.y == want_y then
+          found = true
+        end
+      end
+      assert.is_true(found, "typed character drawn in the insertion cell")
+    end)
+
+    it("draws End from row 0 of a 64-char line on row 1, and End "
+        .. "from rows 0 and 1 of a 128-char line on rows 0 and 2", function()
+      K.open("a.txt")
+      K.browse_to_end()
+      K.type(string.rep("a", 64))
+      K.keys("lctrl", "home")
+      is_block(1, 1, "a")
+      K.keys("end")
+      assert.same({ 1, 65 }, { K.cursor() })
+      is_block(1, 2, nil)
+
+      K.keys("escape")
+      K.type(string.rep("b", 128))
+      K.keys("lctrl", "home")
+      K.keys("end")
+      assert.same({ 1, 64 }, { K.cursor() })
+      is_block(64, 1, "b")
+      K.keys("right")
+      assert.same({ 1, 65 }, { K.cursor() })
+      is_block(1, 2, "b")
+      K.keys("end")
+      assert.same({ 1, 129 }, { K.cursor() })
+      is_block(1, 3, nil)
     end)
   end)
 

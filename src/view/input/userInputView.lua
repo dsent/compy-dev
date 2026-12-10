@@ -196,7 +196,7 @@ function UserInputView:draw_notice(pitch, origin, bottom)
 end
 
 --- The draft's rows in the field, up to its display limit
---- (IS3.13), including the cursor's insertion row.
+--- (IS3.13), including every full line's insertion row.
 --- @private
 --- @param input InputDTO
 --- @return integer
@@ -301,10 +301,8 @@ function UserInputView:render_input(input, status, time)
   local above = shown.start > 1
   local below = shown.fin < vc:get_content_length()
   local first, last = vc.offset + 1, vc.offset + inLines
-  local tail_rows = vc.caret_tail and wrap_forward[vc.caret_tail]
-  local insertion_row = tail_rows and tail_rows[#tail_rows]
   WrapMark.draw(WrapMark.places(vc.wrap_reverse, first, last,
-    vc:get_content_length(), insertion_row), row_y, w * fw, fh,
+    vc:get_content_length()), row_y, w * fw, fh,
     cf_colors.editor.wrap_mark)
 
   --- whether the draft's character at (tl, tc) is selected:
@@ -544,38 +542,4 @@ function UserInputView:draw()
   gfx.draw(self.canvas, 0, h)
   gfx.setBlendMode("alpha")
   gfx.pop()
-end
-
---- Whether the cursor is at limit, accounting for word wrap.
---- If it's not at a limit line according to the model, it can't
---- be there according to the view, but the reverse is not true,
---- hence this utility function.
---- @param dir VerticalDir
---- @return boolean
-function UserInputView:is_at_limit(dir)
-  local ml = self.controller.model:is_at_limit(dir)
-  if not ml then
-    return false
-  else
-    local model = self.controller.model
-    local w = self.cfg.drawableChars
-    local cur = model:get_cursor_info().cursor
-    if dir == 'up' then
-      if cur.l ~= 1 then
-        return false
-      else
-        return cur.c < w
-      end
-    else
-      local nl = model:get_n_text_lines()
-      if cur.l ~= nl then
-        return false
-      else
-        local ll = string.ulen(model:get_current_line())
-        local il = math.floor(ll / w)
-        local c  = math.floor(cur.c / w)
-        return il == c
-      end
-    end
-  end
 end

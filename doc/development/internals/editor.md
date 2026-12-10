@@ -138,8 +138,8 @@ The document fades an edge when the browsed block or replacement target
 continues offscreen. The input field and terminal use the same 16-band
 fade over their own backgrounds. One-row fields show each fade in half a
 row. The orange 12-pixel wrap corners sit under the glyphs at the top
-right and bottom left of adjacent text rows. The display-only insertion
-row after a full line contributes no corner.
+right and bottom left of adjacent rows of the same logical line,
+including a full line's permanent insertion row in the input field.
 
 ---
 
@@ -200,7 +200,7 @@ This matters because the revmap (source line → block index), used for semantic
 
 ## The Visible Content
 
-**`VisibleStructuredContent`** (`src/view/editor/visibleStructuredContent.lua`) is the document view's visible slice of a buffer, for every syntax. Each block wraps independently: it becomes a `VisibleBlock` (`src/view/editor/visibleBlock.lua`) that holds its own `WrappedText` and its rows of the syntax's colors, which the view takes from the whole text's `highlight` and maps through the wrap breaks. `VisibleContent` (`src/view/editor/visibleContent.lua`) is the input field's: it wraps the raw line array and keeps a scroll range over the wrapped lines.
+**`VisibleStructuredContent`** (`src/view/editor/visibleStructuredContent.lua`) is the document view's visible slice of a buffer, for every syntax. Each block wraps independently: it becomes a `VisibleBlock` (`src/view/editor/visibleBlock.lua`) that holds its own `WrappedText` and its rows of the syntax's colors, which the view takes from the whole text's `highlight` and maps through the wrap breaks. `VisibleContent` (`src/view/editor/visibleContent.lua`) is the input field's: it wraps the raw line array, adds a permanent empty insertion row after every line whose length is a positive multiple of the wrap width, and keeps a scroll range over the wrapped rows. `VisibleStructuredContent` and `VisibleBlock` do not add insertion rows.
 
 Text in the editor passes through three coordinate spaces (documented with a worked example in `doc/development/editor/visible.md`):
 

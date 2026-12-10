@@ -497,9 +497,16 @@ one row above and one below the cursor in view wherever the text allows.
 A wrapped row counts as a row. The field stays still while those rows
 fit, including when you extend a selection.
 
-After the last character fills a row, the cursor appears at the start of
-the next screen row. Enter submits exactly what you typed. Shift+Enter
-inserts a newline there and leaves the cursor in the same place.
+Every line that fills its last row has one more empty row below it in the
+field, where the cursor stands after its last character, whether or not
+the cursor is on that line. Because that row belongs to the same logical
+line, it is marked with the same continuation wrap corners as any other
+wrapped row. Pressing End on a line's last text row moves
+the cursor to the line's end (on that next row when the row is full); on
+an earlier wrapped row it moves to that row's last cell. Enter submits
+exactly what you typed, never display rows. Shift+Enter breaks the line at
+the cursor, or replaces a selection with the line break; at the end of a
+full line, the new line starts below the full line's insertion row.
 
 `max_rows` belongs to your project, like `prompt`: set it on `show` or
 `configure`, and it stays until you change it; `false` gives the field its 14
@@ -531,8 +538,10 @@ undo. The widget's keys are the console's and the file editor's: Ctrl+Backspace
 and Ctrl+W delete what Ctrl+Left moves over (a word is a run of
 letters, digits and underscores; at a line's start, the line break and the word
 before it), Ctrl+K the rest of its line, and Alt+Shift+Up and Alt+Shift+Down
-move its line; Home and End go to
-the ends of the cursor's row, Ctrl+Home and Ctrl+End to the ends of the text. A
+move its line; Home goes to
+the start of the cursor's row, End goes to the line's end when the line's last
+character is on the cursor's row and otherwise to the last position shown on
+that row, and Ctrl+Home and Ctrl+End go to the ends of the text. A
 click places the cursor. Shift with any of these movement keys selects from
 where the selection began to where the cursor lands, and so does a drag of the
 mouse from a press in the field; a click or a plain movement clears the

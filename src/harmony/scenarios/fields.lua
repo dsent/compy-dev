@@ -237,3 +237,63 @@ scenario('program', function(wait)
   D.in_state('ready')
   hm_done()
 end)
+
+scenario('insertion-row', function(wait)
+  local f = 'wrap.txt'
+  local line64 = ('0123456789'):rep(6) .. 'abcd'
+  local line128 = ('0123456789'):rep(12) .. 'abcdefgh'
+  local v = P.cc().cfg.view
+  local t = v.colors
+  local right = v.drawableChars * v.fw
+  local mark = t.editor.wrap_mark.color
+  local function px(img, x, y)
+    local r, g, b = img:getPixel(x, y)
+    return { r, g, b }
+  end
+  wait(.1)
+  D.open(wait, PROJECT, f, { [f] = 'hello\n' })
+
+  -- 64-char line with cursor on a second line: line 1 keeps its insertion row
+  -- and both the full row and the insertion row carry continuation wrap marks
+  D.type(wait, line64)
+  D.key(wait, 'S-return')
+  D.type(wait, 'second line')
+  D.eq(P.field('editor').model.visible:get_content_length(), 3,
+    '64-char line keeps insertion row while cursor is on line 2')
+  D.eq(col_of('editor'), '2:12', 'cursor on second line')
+  local img = P.capture(wait)
+  local _, bottom = P.band(img, t.statusline.editor.bg)
+  local first = bottom + 1
+  assert(P.near(px(img, right - 1, first), mark),
+    '64-char row carries top-right continuation mark')
+  assert(P.near(px(img, 0, first + 2 * v.fh - 1), mark),
+    'insertion row carries bottom-left continuation mark')
+  D.shot(wait, '64-cursor-other-line')
+
+  -- Same 64-char line with cursor at its end (on the insertion row)
+  D.key(wait, 'up')
+  D.eq(col_of('editor'), '1:65', 'Up reaches line 1 insertion row')
+  D.shot(wait, '64-cursor-at-end')
+
+  -- 128-char line after End from row 1: lands at 129 on row 2
+  D.key(wait, 'escape')
+  D.type(wait, line128)
+  D.key(wait, 'C-home')
+  D.key(wait, 'down')
+  D.eq(col_of('editor'), '1:65', 'Down reaches row 1 of 128-char line')
+  D.key(wait, 'end')
+  D.eq(col_of('editor'), '1:129', 'End from row 1 lands at 129 on row 2')
+  D.eq(P.field('editor').model.visible:get_content_length(), 3,
+    '128-char line takes three rows')
+  img = P.capture(wait)
+  _, bottom = P.band(img, t.statusline.editor.bg)
+  first = bottom + 1
+  assert(P.near(px(img, right - 1, first), mark),
+    '128-char row 1 carries top-right mark')
+  assert(P.near(px(img, right - 1, first + v.fh), mark),
+    '128-char row 2 carries top-right mark into insertion row')
+  D.shot(wait, '128-after-end-row-1')
+
+  D.leave(wait)
+  hm_done()
+end)

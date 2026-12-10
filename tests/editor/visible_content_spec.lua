@@ -30,20 +30,10 @@ describe('VisibleContent #visible', function()
     local visible = VisibleContent(w, md_text, 1, 8)
     --- scroll to the top
     visible:move_range(- #md_text)
-    local cur11 = Cursor()
     local cur33 = Cursor(3, 3)
-    local cur3w = Cursor(3, w)
-    local cur3wp1 = Cursor(3, w + 1)
     local cur44 = Cursor(4, 4)
-    assert.same(cur11, visible:translate_to_wrapped(cur11))
-    assert.same(cur33, visible:translate_to_wrapped(cur33))
-    assert.same(cur3w, visible:translate_to_wrapped(cur3w))
-    assert.same(Cursor(4, 1), visible:translate_to_wrapped(cur3wp1))
 
     assert.same(cur33, visible:translate_from_visible(cur33))
-    local cur3_67 = Cursor(3, 3 + w)
-    local exp3_67 = Cursor(4, 3)
-    assert.same(exp3_67, visible:translate_to_wrapped(cur3_67))
 
     --- scroll to bottom
     visible:to_end()
@@ -103,5 +93,19 @@ describe('VisibleContent #visible', function()
       wrapper:check_range()
       assert.same(Range(1, 1), wrapper:get_range())
     end)
+  end)
+
+  describe('adds an insertion row after every full line', function()
+    it('keeps an empty insertion row per full line',
+      function()
+        local vc = VisibleContent(5, { '12345', '', 'abcde12345' }, 1, 10)
+        assert.same({ '12345', '', '', 'abcde', '12345', '' },
+          vc:get_text())
+        assert.same(6, vc:get_content_length())
+        assert.same({ { 1, 2 }, { 3 }, { 4, 5, 6 }, { 7 } },
+          vc.wrap_forward)
+        assert.same({ 1, 1, 2, 3, 3, 3, 6 }, vc.wrap_reverse)
+        assert.same({ 0, 1, 0, 0, 1, 2 }, vc.wrap_rank)
+      end)
   end)
 end)

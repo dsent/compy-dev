@@ -104,8 +104,8 @@ function VisibleContent:_init()
 end
 
 --- @param text string[]
-function VisibleContent:wrap(text, caret_tail)
-  WrappedText.wrap(self, text, caret_tail)
+function VisibleContent:wrap(text)
+  WrappedText.wrap(self, text, true)
   self:_update_meta()
 end
 
@@ -148,30 +148,6 @@ end
 
 function VisibleContent:get_content_length()
   return self:get_text_length()
-end
-
---- @param cur Cursor
---- @return Cursor?
-function VisibleContent:translate_to_wrapped(cur)
-  local w = self.wrap_w
-  local ol = cur.l
-  local oc = cur.c
-  local c = (function()
-    if oc > w then
-      return math.fmod(oc, w)
-    else
-      return oc
-    end
-  end)()
-  local l = (function()
-    if oc > w then
-      local brk = math.modf(oc / w)
-      return ol + brk
-    else
-      return ol
-    end
-  end)()
-  return Cursor(l, c)
 end
 
 --- @param cur Cursor
