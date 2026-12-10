@@ -389,22 +389,6 @@ local function module_local(_, ast)
 end
 
 --- @type LintRule
-local function love_load(_, ast)
-  local found = {}
-  walk(ast, function(n)
-    if n.tag ~= 'Set' then return end
-    for _, target in ipairs(n[1]) do
-      if is_path(target, 'love.load') then
-        table.insert(found, finding(n, 'love-load',
-          'set things up at the top of the file instead of in'
-          .. ' love.load'))
-      end
-    end
-  end)
-  return found
-end
-
---- @type LintRule
 local function metatable(_, ast)
   local found = {}
   walk(ast, function(n)
@@ -688,7 +672,7 @@ local M = {
   --- @type LintRule[]
   rules = {
     function_length, parameters, nesting,
-    love_load, metatable, raw_color, injected_global,
+    metatable, raw_color, injected_global,
     compound_condition, hot_path_allocation, variable_name,
   },
   --- run as well when asked for strictly
