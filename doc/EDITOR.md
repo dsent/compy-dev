@@ -97,7 +97,7 @@
 | Jump to start                                                     | <kbd>Ctrl</kbd>+<kbd>Home</kbd>               |
 | Jump to end                                                       | <kbd>Ctrl</kbd>+<kbd>End</kbd>                |
 | Jump to the start of the row (a long line takes several rows)     | <kbd>Home</kbd>                               |
-| Jump to the end of the row                                        | <kbd>End</kbd>                                |
+| Jump to the end of the row (or the line's end from its last text row) | <kbd>End</kbd>                            |
 | Insert newline                                                    | <kbd>Shift</kbd>+<kbd>Enter ⏎</kbd>           |
 | Undo / redo the typing                                            | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> |
 | Delete the previous word                                          | <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> / <kbd>Ctrl</kbd>+<kbd>W</kbd> |
@@ -173,6 +173,14 @@ edge fades toward it. The field does the same when its text has more
 rows than it shows. An orange corner at the top right of a row says the
 line continues below. The matching corner at the bottom
 left of the next row says it continues.
+
+A line that fills its last row always has one more row below it in the
+field, where the cursor stands after its last character (a 64-character
+Lua line takes two rows there). Because that row belongs to the same
+line, it carries the same wrap corners as any wrapped continuation row.
+Pressing <kbd>End</kbd> on a line's last text row moves the cursor to
+the end of the line, on that next row when the row is full; on an
+earlier wrapped row, <kbd>End</kbd> stops at that row's last cell.
 
 When the editor cannot do what a key asks, it shows a notice
 just above the status line that says why and what would work.

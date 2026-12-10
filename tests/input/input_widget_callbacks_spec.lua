@@ -1212,8 +1212,8 @@ describe('input surface: widget callbacks #input', function()
   -- the console's evaluate_input count, and model:cancel not
   -- running under the editor's Escape.
   describe('the same lifecycle on every route #lifecycle', function()
-    -- A standalone widget, not the shared one — direct
-    -- construction, like user_input_view_spec.lua.
+    -- A standalone widget, not the shared one: direct
+    -- construction.
     local function bare_uic()
       local m = UserInputModel(F.cfg, InputEvalText)
       local c = UserInputController(m)

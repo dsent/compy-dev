@@ -238,6 +238,59 @@ describe("a wrapped line's marks #editor", function()
         field_marks(K.screen()))
     end)
 
+    it("mark an insertion row as its line's continuation",
+      function()
+        local fh = view_cfg().fh
+        local a, b, c = first(), first() + fh, first() + 2 * fh
+        -- 64-char line: marked with cursor on its insertion row,
+        -- on row 0, and on another line
+        K.type(string.rep("a", W))
+        assert.same({ { 'end', a }, { 'start', b } },
+          field_marks(K.screen()))
+        K.keys("lctrl", "home")
+        assert.same({ { 'end', a }, { 'start', b } },
+          field_marks(K.screen()))
+        K.keys("lctrl", "end")
+        K.keys("lshift", "return")
+        K.type("next")
+        assert.same({ { 'end', a }, { 'start', b } },
+          field_marks(K.screen()))
+
+        -- 128-char line: every row transition within the line is marked,
+        -- including into the insertion row, regardless of cursor position
+        K.keys("escape")
+        K.type(string.rep("b", 2 * W))
+        local want128 = {
+          { 'end', a }, { 'end', b }, { 'start', b }, { 'start', c }
+        }
+        assert.same(want128, field_marks(K.screen()))
+        K.keys("lctrl", "home")
+        assert.same(want128, field_marks(K.screen()))
+
+        -- two 64-char full lines in one draft
+        K.keys("escape")
+        K.type(string.rep("c", W))
+        K.keys("lshift", "return")
+        K.type(string.rep("d", W))
+        local d = first() + 3 * fh
+        assert.same({
+          { 'end', a }, { 'start', b },
+          { 'end', c }, { 'start', d },
+        }, field_marks(K.screen()))
+
+        -- two 128-char full lines in one draft
+        K.keys("escape")
+        K.type(string.rep("c", 2 * W))
+        K.keys("lshift", "return")
+        K.type(string.rep("d", 2 * W))
+        local e = first() + 4 * fh
+        local f = first() + 5 * fh
+        assert.same({
+          { 'end', a }, { 'end', b }, { 'start', b }, { 'start', c },
+          { 'end', d }, { 'end', e }, { 'start', e }, { 'start', f },
+        }, field_marks(K.screen()))
+      end)
+
     it("mark a program's input field", function()
       local widget = F.show_widget({ text = string.rep("p", 70) })
       local view = UserInputView(view_cfg(), widget)

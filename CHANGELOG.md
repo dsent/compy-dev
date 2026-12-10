@@ -52,6 +52,13 @@ Project-author guide: `doc/input_api.md`.
 
 ### Changed
 
+- **A full line in the input field always has one more row for the cursor.**
+  In the console, the file editor, and a program's input field, a line that
+  fills its last row (64 characters, or any multiple of the field's width)
+  keeps an empty row below it, whether or not the cursor is on that line,
+  marked with the same continuation wrap corners as any wrapped line.
+  The cursor after the line's last character stands at the start of that row,
+  and pressing End on a full line's last text row moves there.
 - **A program's picture is kept apart from the console's text.** A run
   starts in text view. Its first drawing shows the full picture unless
   the program has already chosen a view. In the Sine example, Escape

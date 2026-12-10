@@ -1,12 +1,14 @@
 --- A wrapped line's marks (the maintainer's rulings of
---- November 15 and 16, 2026): a line that takes more than one
---- row carries a small rounded corner, a fillet, at the top
---- right of every row that goes on below, at the last text
---- column, and the same corner mirrored at the bottom left of
---- every row that continues it. They are drawn under the text:
---- the glyphs, a selection and the cursor all paint over them.
---- Their colour, size and the rounding of the outer corner are
---- the theme's (`colors.editor.wrap_mark`).
+--- November 15 and 16, 2026, and December 10, 2026): a line
+--- that takes more than one row carries a small rounded
+--- corner, a fillet, at the top right of every row that goes
+--- on below, at the last text column, and the same corner
+--- mirrored at the bottom left of every row that continues it,
+--- including an empty insertion row belonging to the same
+--- logical line. They are drawn under the text: the glyphs, a
+--- selection and the cursor all paint over them. Their colour,
+--- size and the rounding of the outer corner are the theme's
+--- (`colors.editor.wrap_mark`).
 local WrapMark = { }
 --- @class WrapMarkTheme
 --- @field color RGB
@@ -48,23 +50,20 @@ end
 --- Where the marks go on rows `first` to `last` of a wrapped
 --- text: { row, at } with `at` 'end', the top right of a row
 --- that goes on below, or 'start', the bottom left of a row
---- that continues the one above. A display-only insertion row contains no
---- continued text.
+--- that continues the one above.
 --- @param rev table<integer, integer> --- a row's line
 --- @param first integer
 --- @param last integer
 --- @param total integer --- the text's rows
---- @param insertion_row integer?
 --- @return { row: integer, at: 'end'|'start' }[]
-function WrapMark.places(rev, first, last, total, insertion_row)
+function WrapMark.places(rev, first, last, total)
   local out = { }
   for r = first, math.min(last, total) do
     local l = rev[r]
-    local goes_on = r < total and l == rev[r + 1]
-    if l and goes_on and r + 1 ~= insertion_row then
+    if l and r < total and l == rev[r + 1] then
       out[#out + 1] = { row = r, at = 'end' }
     end
-    if l and r ~= insertion_row and 1 < r and l == rev[r - 1] then
+    if l and 1 < r and l == rev[r - 1] then
       out[#out + 1] = { row = r, at = 'start' }
     end
   end

@@ -728,18 +728,14 @@ end
 --   cursor   --
 ----------------
 
---- Keep the cursor and its neighboring screen rows visible. The insertion
---- cell after an exactly filled line belongs to a display-only row.
+--- Keep the cursor and its neighboring screen rows visible.
 function UserInputModel:_follow_cursor(text_changed)
   local cl, cc = self:get_cursor_pos()
   local vis = self.visible
   local w = vis.wrap_w
-  local len = string.ulen(self:get_text_line(cl))
-  local line_end = cc == len + 1
-  local tail = line_end and len > 0 and len % w == 0 and cl or nil
   local start = vis:get_range().start
-  if text_changed or vis.caret_tail ~= tail then
-    vis:wrap(self.entered, tail)
+  if text_changed then
+    vis:wrap(self.entered)
   end
   local rows = vis.wrap_forward[cl]
   if not rows then return end
@@ -903,15 +899,14 @@ function UserInputModel:get_input()
 end
 
 --- @private
---- Display rows of this line, including the current insertion row.
+--- Display rows of this line, including a full line's insertion row.
 --- @param l integer
 --- @return integer last --- the last row, counted from 0
 --- @return integer len --- the line's length in characters
 function UserInputModel:_line_rows(l)
   local w = self.visible.wrap_w
   local len = string.ulen(self:get_text_line(l))
-  if l == self.visible.caret_tail then return len / w, len end
-  return math.max(math.ceil(len / w) - 1, 0), len
+  return math.floor(len / w), len
 end
 
 --- @private
@@ -1134,10 +1129,19 @@ function UserInputModel:jump_line_start()
   self:_jump_to(self.cursor.l, first)
 end
 
---- End: the last cursor position shown on the cursor's row
+--- End: the end of the line when the line's last character is on the
+--- cursor's row, otherwise the last cursor position shown on the row.
 function UserInputModel:jump_line_end()
-  local _, last = self:get_row_span()
-  self:_jump_to(self.cursor.l, last)
+  local cl, cc = self:get_cursor_pos()
+  local w = self.visible.wrap_w
+  local row = self:_row_of(cl, cc)
+  local len = string.ulen(self:get_text_line(cl))
+  if len > 0 and math.floor((len - 1) / w) == row then
+    self:_jump_to(cl, len + 1)
+    return
+  end
+  local _, last = self:_row_bounds(cl, row)
+  self:_jump_to(cl, last)
 end
 
 --- Past ASCII, the punctuation, signs and symbols that

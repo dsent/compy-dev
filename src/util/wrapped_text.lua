@@ -76,9 +76,8 @@ function WrappedText:_init(w, text)
 end
 
 --- @param text Dequeue<string>
---- @param caret_tail integer? logical line with a display-only insertion row
-function WrappedText:wrap(text, caret_tail)
-  self.caret_tail = caret_tail
+--- @param with_insertion_rows boolean? add an insertion row per full line
+function WrappedText:wrap(text, with_insertion_rows)
   local w = self.wrap_w or 64
   local display = Dequeue.typed('string')
   local wrap_forward = {}
@@ -89,6 +88,8 @@ function WrappedText:wrap(text, caret_tail)
   if text then
     for i, l in ipairs(text) do
       local len = string.ulen(l)
+      local full = with_insertion_rows and len and len > 0
+        and math.fmod(len, w) == 0
       local brk = (function()
         if not len or len == 0 then return 0 end
         local div = math.intdiv(len, w)
@@ -99,7 +100,7 @@ function WrappedText:wrap(text, caret_tail)
         end
       end)()
 
-      if i == caret_tail then brk = brk + 1 end
+      if full then brk = brk + 1 end
 
       -- remember how many apparent lines will be overall
       local ap = brk + 1
@@ -116,7 +117,7 @@ function WrappedText:wrap(text, caret_tail)
       for _, tl in ipairs(lines) do
         table.insert(display, tl)
       end
-      if i == caret_tail then table.insert(display, '') end
+      if full then table.insert(display, '') end
     end
     self.orig = text
   end
