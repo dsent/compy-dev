@@ -1643,6 +1643,19 @@ function upload(filename)
   send(name, data, filename or HEX)
 end
 
+-- sim ---------------------------------------------------------
+
+--- Run a file on a simulated board, as upload puts it on the
+--- real one: a Lua file as it is, or the script a firmware file
+--- keeps; with no file, MICROBIT.hex, the Compy's firmware and
+--- its REPL. Esc ends the simulation.
+--- @param filename string?
+function sim(filename)
+  local name = filename or HEX
+  named(name)
+  run(nil, "simulator.lua", name)
+end
+
 -- help --------------------------------------------------------
 
 --- The commands for the board itself, then those for its
@@ -1665,7 +1678,10 @@ local FIRMWARE = {
   "embed(hex, lua)         a script into a new hex, in",
   "                        place of the firmware's own",
   "upload(file)            a hex file onto the board, or a",
-  "                        lua file, put in a hex first"
+  "                        lua file, put in a hex first",
+  "sim(file)               a hex or lua file run on a",
+  "                        simulated board, Esc to end;",
+  "                        sim() runs MICROBIT.hex"
 }
 
 function help()
@@ -1694,6 +1710,7 @@ hexmap = plainly(hexmap)
 extract = plainly(extract)
 embed = plainly(embed)
 upload = plainly(upload)
+sim = plainly(sim)
 
 echo()
 help()

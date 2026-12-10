@@ -1680,12 +1680,25 @@ describe('micro:bit exec #microbit', function()
     assert.truthy(all:find('No micro:bit is plugged in', 1, true))
   end)
 
+  it('runs a file, or MICROBIT.hex, in the simulator', function()
+    local tools = load_tools()
+    local ran = {}
+    tools.run = function(...) ran[#ran + 1] = { ... } end
+    tools.sim('blink.lua')
+    tools.sim()
+    assert.same({
+      { nil, 'simulator.lua', 'blink.lua' },
+      { nil, 'simulator.lua', 'MICROBIT.hex' },
+    }, ran)
+  end)
+
   it('says in words that a command needs a file name', function()
     local tools = load_tools()
     for _, call in ipairs({
       function() tools.exec() end,
       function() tools.send() end,
       function() tools.upload(42) end,
+      function() tools.sim(42) end,
       function() tools.hexmap(42) end,
       function() tools.embed('mine.hex', 42) end,
     }) do
