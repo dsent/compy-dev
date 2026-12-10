@@ -318,6 +318,19 @@ describe('ConsoleController project env #project', function()
       }, said)
     end)
 
+  it('opening a name no project has makes it and says opened #project',
+    function()
+      assert.is_nil(ProjectService.is_project(tmp, 'fresh'))
+      local said = { }
+      local print_ = _G.print
+      _G.print = function(s) said[#said + 1] = s end
+      local ok = CC:open_project('fresh')
+      _G.print = print_
+      assert.is_true(ok)
+      assert.is_not_nil(ProjectService.is_project(tmp, 'fresh'))
+      assert.are.same({ 'Project fresh opened' }, said)
+    end)
+
   it('reset_scratchpad from another project keeps that project #project',
     function()
       CC:open_project('clock')
