@@ -47,3 +47,11 @@ F1, F2, F10 and F12 are verified on device. F5, F6, F9, F11 and Ctrl
 (`lctrl`) follow from the keyboard hardware capture, key layout and Android SDL
 mapping. Physical LÖVE keypress checks for those keys are pending. Other rows
 retain earlier key measurements.
+
+The `'copy'` key (USB HID Keyboard Page usage `0x7C`, Linux `KEY_COPY`,
+Android `KEYCODE_COPY`) does not exist on Compy's keyboard and reaches LÖVE on
+device without generating text input. The IDE logs `Harness input marker #1`
+via `Log.info` once at startup and logs the next number (`#2`, `#3`, ...) on
+each non-repeat `'copy'` press as a harness input-order acknowledgment. `'copy'`
+is not reserved or swallowed: it stays an unbound key and flows through normal
+routing (running programs receive it and generic any-key effects apply).

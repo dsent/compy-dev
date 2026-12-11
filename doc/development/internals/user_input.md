@@ -420,7 +420,10 @@ consumed"*; the regression it pays is [`../technical_debt/input.md`](../technica
 `app_state == 'starting'` is never observed by any input path: `main.lua`'s `love.load()` sets it, then flips it to `'ready'` a few lines later — both synchronously, before LÖVE's event pump runs, so no `love.handlers.*` entry point can ever see the `'starting'` value.
 
 Global shortcuts are answered in `love.handlers.keypressed` before anything
-reaches the active route's controller. They live in `RESERVED`
+reaches the active route's controller. (`setup_callback_handlers` also logs
+`Harness input marker #1` once at startup, and `handlers.keypressed` logs
+the next number on each non-repeat `'copy'` press without reserving or
+swallowing the key.) They live in `RESERVED`
 (`controller.lua`, in `setup_callback_handlers`): a **second, privileged combo
 table** keyed per event, structurally separate from a project's
 `compy.input.shortcuts` — same shape, consulted before any route exists, never

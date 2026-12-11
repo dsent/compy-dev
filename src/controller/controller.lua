@@ -1368,6 +1368,14 @@ Controller = {
     -- Escape goes down with Ctrl held, and comes on Escape's
     -- release whatever is held by then, the card up or not).
     local owed = { }
+    -- Harness input-order marker: log #1 once at startup and the
+    -- next number on each non-repeat 'copy' key press. 'copy' is
+    -- not reserved or swallowed: it stays an unbound key and runs
+    -- through normal routing (running programs and generic
+    -- any-key effects still receive it).
+    local HARNESS_MARKER_KEY = 'copy'
+    local harness_marker_seq = 1
+    Log.info('Harness input marker #1')
     --- The text of a key that went back from the full picture
     --- goes nowhere, by two rules that need no guess about which
     --- comes first, a key or its text (k2): every text that comes
@@ -1613,6 +1621,10 @@ Controller = {
     end
 
     handlers.keypressed = function(k, sc, isr)
+      if k == HARNESS_MARKER_KEY and not isr then
+        harness_marker_seq = harness_marker_seq + 1
+        Log.info('Harness input marker #' .. harness_marker_seq)
+      end
       local handled = handle_keypressed(k, sc, isr)
       --- After a key press has acted, a notice the person has
       --- seen goes unless a key card now shows.
